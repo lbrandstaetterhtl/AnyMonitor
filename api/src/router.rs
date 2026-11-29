@@ -2,7 +2,7 @@
 use crate::monitor::{MonitorInfo, MonitorStrat};
 use crate::requests::MonitorReq;
 use axum::extract::{ConnectInfo, Path, State};
-use axum::http::HeaderMap;
+use axum::http::{header, HeaderMap};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use helpers::logger::LoggerMode;
@@ -36,7 +36,8 @@ pub fn get_router() -> Router<AppState> {
         .route("/info/{id}", get(get_entry_info))
         .route("/info/all", get(get_all_entries))
         .route("/pause/{id}", post(pause_loop))
-        .route("/resume/{id}", post(resume_loop));
+        .route("/resume/{id}", post(resume_loop))
+        .route("/log/{id}", get(get_entry_log_file));
 
     Router::new()
         .route("/", get(root))
@@ -117,10 +118,7 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
     match strat {
         MonitorStrat::Icmp => {
             let id = state.start_icmp_monitor(target, requester_ipv4, interval, timeout)?;
-            let entry = state.get_entry(id).log_and_return(&state.logger)?;
 
-            state.logger.set_mode(LoggerMode::Info);
-            state.logger.monitor_log(format!("monitor with id '{}' started successfully", id).as_str(), entry.log_file);
             state.logger.runtime_log(format!("monitor with id '{}' started successfully", id).as_str());
 
             Ok(Json(json!({"message": "icmp monitor started successfully", "id": id})))
@@ -175,7 +173,7 @@ fn require_key(key: &str, State(state): State<AppState>, addr: SocketAddr, path:
 }
 
 use crate::errors::{Errors, LogAndReturn};
-use axum::response::Html;
+use axum::response::{Html, IntoResponse};
 
 async fn ui(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Result<Html<&'static str>, StatusCode> {
     state.logger.set_mode(LoggerMode::Info);
@@ -194,7 +192,7 @@ async fn stop_monitor(State(state): State<AppState>, ConnectInfo(addr): ConnectI
         Ok(_) => {
             state.logger.set_mode(LoggerMode::Info);
             state.logger.runtime_log(format!("monitor with id {} successfully stopped", id).as_str());
-            Ok(Json(json!({"message": format!("monitor with id {} successfully stopped", id).as_str()})))
+            Ok(Json(json!({"message": "monitor successfully stopped"})))
         },
         Err(e) => Err(e.to_status_code())
     }
@@ -241,4 +239,21 @@ async fn resume_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectIn
     state.resume_monitor(id).log_and_return(&state.logger)?;
 
     Ok(Json(json!({"message": "resume successfully"})))
+}
+
+async fn get_entry_log_file(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<impl IntoResponse, StatusCode> {
+    let key = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
+    require_key(key, State(state.clone()), addr, format!("/monitor/log/{}", id)).log_and_return(&state.logger)?;
+
+    state.logger.set_mode(LoggerMode::Info);
+    state.logger.runtime_log(format!("/monitor/log/{} was called from {}", id, addr.ip()).as_str());
+
+    let path = state.get_log_file(id).log_and_return(&state.logger)?;
+
+    let content = tokio::fs::read_to_string(&path).await.map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    })?;
+
+    Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], content))
 }

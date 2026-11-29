@@ -7,8 +7,10 @@ use helpers::config::Config;
 use helpers::logger::{Logger, LoggerMode};
 use std::collections::{HashMap, VecDeque};
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use chrono::Local;
 use sysinfo::System;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
@@ -35,7 +37,8 @@ impl AppState {
 
         let (events, _) = broadcast::channel(16);
 
-        let log_file = format!("loop-{}.log", id);
+        let now = Local::now();
+        let log_file = format!("{}_loop-{}.log", now.format("%Y-%m-%d"), id);
         let mut map = self.monitor_entries.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let entry = MonitorEntry {
             ip: target,
@@ -48,11 +51,14 @@ impl AppState {
             timeout,
             log_file
         };
-        map.insert(id, entry);
+        map.insert(id, entry.clone());
 
         drop(map);
 
         self.spawn_loop(id).log_and_return(&self.logger)?;
+
+        self.logger.set_mode(LoggerMode::Info);
+        self.logger.monitor_log(format!("monitor with id '{}' started successfully", id).as_str(), entry.log_file);
         
         Ok(id)
     }
@@ -163,6 +169,16 @@ impl AppState {
         let handle = tokio::spawn(strategy.clone().run_loop(id, self.clone()));
         loops.push(Loop { id, handle, ct});
         Ok(())
+    }
+
+    pub fn get_log_file(&self, id: Uuid) -> Result<PathBuf, Errors> {
+        let log_dir = self.config.monitor_log_dir.clone();
+
+        let file_name = self.get_entry(id)?.log_file.clone();
+
+        let log_file = log_dir.join(file_name);
+
+        Ok(log_file)
     }
 }
 

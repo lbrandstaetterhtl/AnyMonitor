@@ -89,6 +89,13 @@
   </table>
 </section>
 
+<section id="logSection" hidden>
+  <h2>Log <span id="logTitle" class="muted"></span></h2>
+  <button id="btnLogDownload" class="secondary">Herunterladen</button>
+  <label class="inline"><input id="logFollow" type="checkbox" checked> ans Ende springen</label>
+  <pre id="log"></pre>
+</section>
+
 <section>
   <h2>Fehler testen</h2>
   <p class="muted">
@@ -128,6 +135,19 @@
       throw err;
     }
     return text ? JSON.parse(text) : null;
+  }
+
+  // wie api(), aber für Antworten, die Text und kein JSON sind (z. B. Log-Dateien)
+  async function apiText(path) {
+    const res = await fetch(path, { headers: { "x-api-key": $("key").value } });
+    const text = await res.text();
+
+    if (!res.ok) {
+      const err = new Error(`${res.status} ${res.statusText}${text ? ": " + text : ""}`);
+      err.status = res.status;
+      throw err;
+    }
+    return text;
   }
 
   async function run(action) {
@@ -195,6 +215,7 @@
     if (selectedId) {
       if (monitors.some((m) => m.id === selectedId)) {
         await loadHistory();
+        await loadLog();
       } else {
         select(null);
       }
@@ -286,13 +307,18 @@
   function select(id) {
     selectedId = id;
     $("historySection").hidden = !id;
+    $("logSection").hidden = !id;
     renderMonitors();
     if (!id) return;
 
     const m = monitors.find((x) => x.id === id);
-    $("historyTitle").textContent = m ? `${m.ip} · alle ${m.interval_sec} s` : id;
+    const title = m ? `${m.ip} · alle ${m.interval_sec} s` : id;
+    $("historyTitle").textContent = title;
+    $("logTitle").textContent = title;
     $("history").replaceChildren();
+    $("log").textContent = "";
     run(loadHistory);
+    run(loadLog);
   }
 
   async function loadHistory() {
@@ -320,6 +346,42 @@
       cell(tr, errors || "–", errors ? "" : "muted");
     }
   }
+
+  // ---------- Log ----------
+
+  async function loadLog() {
+    if (!selectedId) return;
+    const pre = $("log");
+
+    let text;
+    try {
+      text = await apiText(`/monitor/log/${selectedId}`);
+    } catch (e) {
+      // 404: für diesen Monitor wurde noch nichts geloggt
+      if (e.status === 404) {
+        pre.textContent = "Noch kein Log vorhanden.";
+        return;
+      }
+      throw e;
+    }
+
+    pre.textContent = text || "(leer)";
+    if ($("logFollow").checked) {
+      pre.scrollTop = pre.scrollHeight;
+    }
+  }
+
+  $("btnLogDownload").onclick = () => run(async () => {
+    if (!selectedId) return;
+    const text = await apiText(`/monitor/log/${selectedId}`);
+
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `monitor-${selectedId}.log`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
 
   // ---------- Fehler testen ----------
 
@@ -374,7 +436,10 @@
     { name: "Unbekannte ID stoppen", expect: 404, run: () => raw("DELETE", `/monitor/stop/${UNKNOWN_ID}`) },
     { name: "Unbekannte ID pausieren", expect: 404, run: () => raw("POST", `/monitor/pause/${UNKNOWN_ID}`) },
     { name: "Unbekannte ID fortsetzen", expect: 404, run: () => raw("POST", `/monitor/resume/${UNKNOWN_ID}`) },
+    { name: "Unbekannte ID (Log)", expect: 404, run: () => raw("GET", `/monitor/log/${UNKNOWN_ID}`) },
+    { name: "Log ohne API-Key", expect: 401, run: () => raw("GET", `/monitor/log/${UNKNOWN_ID}`, { key: null }) },
     { name: "ID ist keine UUID", expect: 400, run: () => raw("GET", "/monitor/history/abc") },
+    { name: "Log-ID ist keine UUID", expect: 400, run: () => raw("GET", "/monitor/log/..%2F..%2Fconfig.json") },
 
     // ---- Request-Body ----
     { name: "Body ist kein JSON", expect: 400, run: () => raw("POST", "/monitor/start", { body: "kein json" }) },
