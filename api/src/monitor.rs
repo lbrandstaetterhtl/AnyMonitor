@@ -3,7 +3,6 @@ use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 use axum::http::StatusCode;
-use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -20,7 +19,7 @@ pub trait StratToLoop {
     fn run_loop(self, id: Uuid, state: AppState) -> impl Future<Output = Result<(), StatusCode>> + Send;
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum MonitorStrat {
     Icmp,
@@ -54,6 +53,7 @@ pub struct MonitorEntry {
     pub strategy: MonitorStrat,
     pub paused: bool,
     pub timeout: Duration,
+    pub logging: bool,
     pub log_file: String
 }
 
@@ -73,13 +73,17 @@ pub struct PingResult {
     pub errors: Vec<Option<String>>,
 }
 
-impl PingResult {
-    pub fn to_json_string(&self) -> String {
+pub trait JsonString {
+    fn to_json_string(&self) -> String;
+}
+
+impl JsonString for PingResult {
+    fn to_json_string(&self) -> String {
         let json = json!({ "result": self });
         serde_json::to_string_pretty(&json).unwrap_or_default()
     }
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MonitorInfo {
     pub id: Uuid,
     pub ip: Ipv4Addr,
@@ -89,6 +93,13 @@ pub struct MonitorInfo {
     pub results: usize,
     pub latest: Option<PingResult>,
     pub paused: bool
+}
+
+impl JsonString for MonitorInfo {
+    fn to_json_string(&self) -> String {
+        let json = json!({ "info": self });
+        serde_json::to_string_pretty(&json).unwrap_or_default()
+    }
 }
 
 impl MonitorInfo {
@@ -109,7 +120,7 @@ impl MonitorInfo {
 const PING_PER_CHECK: u32 = 3;
 
 pub async fn ping(ip: Ipv4Addr, timeout: Duration) -> Result<Duration, String> {
-    let payload = [0u8, 32];
+    let payload = [0u8; 32];
 
     match tokio::time::timeout(timeout, surge_ping::ping(IpAddr::V4(ip), &payload)).await {
         Ok(Ok((_, rtt))) => Ok(rtt),
@@ -150,8 +161,10 @@ pub async fn full_icmp_check(ip: Ipv4Addr, timeout: Duration, state: AppState, e
         errors
     };
 
-    state.logger.set_mode(LoggerMode::Info);
-    state.logger.monitor_log(result.to_json_string().as_str(), entry.log_file);
+    if entry.logging {
+        state.logger.set_mode(LoggerMode::Info);
+        state.logger.monitor_log(result.to_json_string().as_str(), &entry.log_file);
+    }
 
     result
 }

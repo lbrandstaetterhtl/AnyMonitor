@@ -1,6 +1,5 @@
 ﻿use crate::errors::{Errors, LogAndReturn};
-use crate::monitor;
-use crate::monitor::{Loop, MonitorStrat, StratToLoop};
+use crate::monitor::{JsonString, Loop, MonitorInfo, MonitorStrat, StratToLoop};
 use crate::monitor::{MonitorEntry, PingResult};
 use axum::http::StatusCode;
 use helpers::config::Config;
@@ -13,8 +12,6 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use sysinfo::System;
 use tokio::sync::broadcast;
-use tokio::task::JoinHandle;
-use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -32,7 +29,7 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn start_icmp_monitor(&self, target: Ipv4Addr, requester: Ipv4Addr, interval_sec: u64, timeout: Duration) -> Result<Uuid, StatusCode> {
+    pub fn start_icmp_monitor(&self, target: Ipv4Addr, requester: Ipv4Addr, interval_sec: u64, timeout: Duration, logging: bool) -> Result<Uuid, StatusCode> {
         let id = Uuid::new_v4();
 
         let (events, _) = broadcast::channel(16);
@@ -49,7 +46,8 @@ impl AppState {
             strategy: MonitorStrat::Icmp,
             paused: false,
             timeout,
-            log_file
+            log_file,
+            logging
         };
         map.insert(id, entry.clone());
 
@@ -57,8 +55,12 @@ impl AppState {
 
         self.spawn_loop(id).log_and_return(&self.logger)?;
 
-        self.logger.set_mode(LoggerMode::Info);
-        self.logger.monitor_log(format!("monitor with id '{}' started successfully", id).as_str(), entry.log_file);
+        let info = MonitorInfo::from_entry(id, &entry);
+        if entry.logging {
+            self.logger.set_mode(LoggerMode::Info);
+            self.logger.monitor_log(format!("monitor with id '{}' started successfully", id).as_str(), &entry.log_file);
+            self.logger.monitor_log(info.to_json_string().as_str(), &entry.log_file);
+        }
         
         Ok(id)
     }
@@ -101,15 +103,17 @@ impl AppState {
         let mut map = self.monitor_entries.lock().unwrap();
         let mut loops = self.running_loops.lock().unwrap();
 
-        self.logger.set_mode(LoggerMode::Info);
-        self.logger.monitor_log(format!("monitor with id {} was stopped and removed", id).as_str(), entry.log_file.clone());
-
         if map.remove(&id).is_none() {
             return Err(Errors::EntryNotFound { id });
         }
 
         if let Some(index) = loops.iter().position(|l| l.id == id) {
             loops.remove(index).ct.cancel();
+        }
+
+        if entry.logging {
+            self.logger.set_mode(LoggerMode::Info);
+            self.logger.monitor_log(format!("monitor with id {} was stopped and removed", id).as_str(), &entry.log_file);
         }
 
         Ok(())
@@ -120,9 +124,6 @@ impl AppState {
 
         let mut map = self.monitor_entries.lock().unwrap();
         let mut loops = self.running_loops.lock().unwrap();
-
-        self.logger.set_mode(LoggerMode::Info);
-        self.logger.monitor_log(format!("monitor with id {} was paused", id).as_str(), entry.log_file.clone());
 
         let Some(entry) = map.get_mut(&id) else {
             return Err(Errors::EntryNotFound { id });
@@ -137,6 +138,12 @@ impl AppState {
 
         loops.remove(index).ct.cancel();
         entry.set_paused(true);
+
+        if entry.logging {
+            self.logger.set_mode(LoggerMode::Info);
+            self.logger.monitor_log(format!("monitor with id {} was paused", id).as_str(), &entry.log_file);
+        }
+
         Ok(())
     }
 
@@ -154,8 +161,10 @@ impl AppState {
 
             entry.set_paused(false);
 
-            self.logger.set_mode(LoggerMode::Info);
-            self.logger.monitor_log(format!("monitor with id {} was resumed", id).as_str(), entry.log_file.clone());
+            if entry.logging {
+                self.logger.set_mode(LoggerMode::Info);
+                self.logger.monitor_log(format!("monitor with id {} was resumed", id).as_str(), &entry.log_file);
+            }
         }
 
         self.spawn_loop(id)?;
@@ -172,9 +181,10 @@ impl AppState {
     }
 
     pub fn get_log_file(&self, id: Uuid) -> Result<PathBuf, Errors> {
+        let entry = self.get_entry(id)?;
         let log_dir = self.config.monitor_log_dir.clone();
 
-        let file_name = self.get_entry(id)?.log_file.clone();
+        let file_name = entry.log_file.clone();
 
         let log_file = log_dir.join(file_name);
 

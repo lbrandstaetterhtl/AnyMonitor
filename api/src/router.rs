@@ -96,7 +96,7 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
     state.logger.set_mode(LoggerMode::Info);
     state.logger.runtime_log(format!("/monitor/start was called from {}", addr.ip()).as_str());
 
-
+    let logging = req.logging;
     let strat = req.strategy;
     let target = req.target;
     let interval = req.interval_sec;
@@ -117,7 +117,7 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
 
     match strat {
         MonitorStrat::Icmp => {
-            let id = state.start_icmp_monitor(target, requester_ipv4, interval, timeout)?;
+            let id = state.start_icmp_monitor(target, requester_ipv4, interval, timeout, logging)?;
 
             state.logger.runtime_log(format!("monitor with id '{}' started successfully", id).as_str());
 

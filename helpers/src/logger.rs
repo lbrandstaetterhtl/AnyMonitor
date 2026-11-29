@@ -3,7 +3,6 @@ use std::fs::{OpenOptions};
 use std::path::{PathBuf};
 use std::sync::RwLock;
 use std::io::Write;
-use uuid::Uuid;
 
 pub struct Logger {
     pub path: PathBuf,
@@ -17,18 +16,6 @@ pub enum LoggerMode {
     Warn,
     Info,
     Error
-}
-
-impl LoggerMode {
-    pub fn get_value_from_str(mode: &str) -> Result<LoggerMode, String> {
-        match mode.to_lowercase().as_str() {
-            "debug" => Ok(LoggerMode::Debug),
-            "warn" => Ok(LoggerMode::Warn),
-            "info" => Ok(LoggerMode::Info),
-            "error" => Ok(LoggerMode::Error),
-            _ => Err(format!("couldn't convert string {} to a valid value", mode))
-        }
-    }
 }
 
 impl Logger {
@@ -47,12 +34,8 @@ impl Logger {
         }
     }
 
-    pub fn monitor_log(&self, message: &str, log_file: String) {
+    pub fn monitor_log(&self, message: &str, log_file: &String) {
         let file = self.monitor_log_dir.join(log_file);
-
-        if !file.parent().unwrap().exists() {
-            fs::create_dir_all(file.parent().unwrap()).unwrap();
-        }
 
         if let Err(e) = self.write_line(message, Some(file.clone())) {
             eprintln!("logger: could not write to {}: {e}", file.display());
@@ -61,7 +44,7 @@ impl Logger {
 
     fn write_line(&self, message: &str, log_file: Option<PathBuf>) -> std::io::Result<()> {
         let date = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
-        let line = format!("{date} | [{}] {message}", self.get_mode_as_str());
+        let line = format!("{date} | [{}]: {message}", self.get_mode_as_str());
 
         if let Some(dir) = self.path.parent() {
             if !dir.as_os_str().is_empty() {

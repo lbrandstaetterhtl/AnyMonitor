@@ -47,6 +47,7 @@
     .muted { color: GrayText; }
     #msg { color: #d0453c; min-height: 1.5em; margin: 8px 0 0; }
     td.wrap { white-space: normal; max-width: 340px; overflow-wrap: anywhere; font-size: 12px; }
+    #log { max-height: 320px; overflow: auto; margin: 10px 0 0; padding: 8px; border: 1px solid #8883; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
   </style>
 </head>
 <body>
@@ -69,6 +70,7 @@
     <input id="target" placeholder="Ziel-IP" value="127.0.0.1" required>
     <label>alle <input id="interval" type="number" min="5" value="5" style="width: 60px"> s</label>
     <label>Timeout <input id="timeout" type="number" min="100" step="100" value="2000" style="width: 80px"> ms</label>
+    <label><input id="logging" type="checkbox" checked> Logging</label>
     <button>ICMP-Monitor starten</button>
   </form>
   <table>
@@ -280,6 +282,7 @@
         strategy: "icmp",
         interval_sec: Number($("interval").value),
         timeout_ms: Number($("timeout").value),
+        logging: $("logging").checked,
       });
       await refresh();
       select(res.id);
@@ -357,9 +360,9 @@
     try {
       text = await apiText(`/monitor/log/${selectedId}`);
     } catch (e) {
-      // 404: für diesen Monitor wurde noch nichts geloggt
+      // 404: Logging für diesen Monitor aus, oder es wurde noch nichts geschrieben
       if (e.status === 404) {
-        pre.textContent = "Noch kein Log vorhanden.";
+        pre.textContent = "Kein Log vorhanden (Logging aus oder noch nichts geschrieben).";
         return;
       }
       throw e;
@@ -402,7 +405,7 @@
   }
 
   const startBody = (overrides) =>
-          JSON.stringify({ target: "127.0.0.1", strategy: "icmp", interval_sec: 5, timeout_ms: 2000, ...overrides });
+          JSON.stringify({ target: "127.0.0.1", strategy: "icmp", interval_sec: 5, timeout_ms: 2000, logging: true, ...overrides });
 
   // wie startBody, aber ohne das angegebene Feld
   const startBodyWithout = (field) => {
@@ -412,8 +415,8 @@
   };
 
   // Legt einen Testmonitor an, führt die Schritte aus und stoppt ihn danach wieder
-  async function withMonitor(steps) {
-    const start = await raw("POST", "/monitor/start", { body: startBody() });
+  async function withMonitor(steps, overrides) {
+    const start = await raw("POST", "/monitor/start", { body: startBody(overrides) });
     const id = parseJson(start.text)?.id;
     if (!id) return { status: start.status, text: "Testmonitor konnte nicht angelegt werden: " + start.text };
 
@@ -453,6 +456,9 @@
     { name: "Timeout negativ", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ timeout_ms: -100 }) }) },
     { name: "Timeout als Text (\"2s\")", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ timeout_ms: "2s" }) }) },
     { name: "Timeout 0", expect: 400, run: () => raw("POST", "/monitor/start", { body: startBody({ timeout_ms: 0 }) }) },
+    { name: "Timeout unter Minimum (99 ms)", expect: 400, run: () => raw("POST", "/monitor/start", { body: startBody({ timeout_ms: 99 }) }) },
+    { name: "Logging fehlt", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBodyWithout("logging") }) },
+    { name: "Logging als Text (\"ja\")", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ logging: "ja" }) }) },
     { name: "Strategie nicht umgesetzt (tcp)", expect: 501, run: () => raw("POST", "/monitor/start", { body: startBody({ strategy: { tcp: { port: 80 } } }) }) },
 
     // ---- Pause / Fortsetzen (mit Testmonitor) ----
@@ -485,6 +491,18 @@
         await raw("POST", `/monitor/pause/${id}`);
         return raw("DELETE", `/monitor/stop/${id}`);
       }),
+    },
+
+    // ---- Logging (mit Testmonitor) ----
+    {
+      name: "Testmonitor mit Logging: Log abrufen",
+      expect: 200,
+      run: () => withMonitor((id) => raw("GET", `/monitor/log/${id}`)),
+    },
+    {
+      name: "Testmonitor ohne Logging: Log abrufen",
+      expect: 404,
+      run: () => withMonitor((id) => raw("GET", `/monitor/log/${id}`), { logging: false }),
     },
 
     // ---- Routing ----
