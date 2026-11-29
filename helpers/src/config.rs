@@ -25,7 +25,7 @@ impl Config {
     pub fn save(&self) -> Result<(), String> {
         let config_path = Self::system_config_path();
         
-        let str_content = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        let str_content = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         
         fs::write(config_path, str_content).map_err(|e| e.to_string())
     }
