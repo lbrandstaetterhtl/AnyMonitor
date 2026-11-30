@@ -11,7 +11,7 @@
     h1 { font-size: 20px; margin: 0; }
     h2 { font-size: 16px; margin: 0 0 10px; }
     section { border: 1px solid #8884; border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
-    input { font: inherit; padding: 4px 8px; }
+    input, select { font: inherit; padding: 4px 8px; }
 
     /* Knöpfe: blau = Hauptaktion, .secondary = neutral, .danger = Stoppen */
     button {
@@ -68,10 +68,18 @@
   <h2>Monitore <span class="muted">· aktualisiert alle 5 s</span></h2>
   <form id="startForm">
     <input id="target" placeholder="Ziel-IP" value="127.0.0.1" required>
+    <select id="strategy">
+      <option value="icmp">ICMP</option>
+      <option value="tcp">TCP</option>
+      <option value="http">HTTP</option>
+    </select>
+    <label id="portLabel" hidden>Port <input id="port" type="number" min="1" max="65535" value="80" style="width: 80px"></label>
+    <label id="pathLabel" hidden>Pfad <input id="path" value="/" style="width: 120px"></label>
+    <label id="httpsLabel" hidden><input id="https" type="checkbox"> HTTPS</label>
     <label>alle <input id="interval" type="number" min="5" value="5" style="width: 60px"> s</label>
     <label>Timeout <input id="timeout" type="number" min="100" step="100" value="2000" style="width: 80px"> ms</label>
     <label><input id="logging" type="checkbox" checked> Logging</label>
-    <button>ICMP-Monitor starten</button>
+    <button>Monitor starten</button>
   </form>
   <table>
     <thead>
@@ -84,9 +92,7 @@
 <section id="historySection" hidden>
   <h2>Verlauf <span id="historyTitle" class="muted"></span></h2>
   <table>
-    <thead>
-    <tr><th>Zeit</th><th>Status</th><th class="r">Antworten</th><th class="r">Verlust</th><th class="r">Ø RTT</th><th>Fehler</th></tr>
-    </thead>
+    <thead id="historyHead"></thead>
     <tbody id="history"></tbody>
   </table>
 </section>
@@ -178,9 +184,53 @@
     return b;
   }
 
-  function isOnline(result) {
-    return result.online ?? result.received > 0;
+  // Backend schickt CheckResult extern getaggt: {"icmp": {...}} bzw. {"tcp": {...}}
+  function unwrapResult(r) {
+    if (r?.kind) return { kind: r.kind, data: r }; // falls du später auf #[serde(tag = "kind")] umstellst
+    const [kind, data] = Object.entries(r ?? {})[0] ?? ["?", {}];
+    return { kind, data };
   }
+
+  // "icmp" → "icmp", {"tcp": {"port": 80}} → "tcp"
+  function strategyKind(strategy) {
+    if (typeof strategy === "string") return strategy;
+    return Object.keys(strategy ?? {})[0] ?? "?";
+  }
+
+  const PORT_STATES = { open: "offen", closed: "geschlossen", filtered: "gefiltert", unreachable: "unerreichbar" };
+
+  // PortState: "open" | "closed" | ... | {"error": "..."}
+  function portState(state) {
+    if (typeof state === "string") return { label: PORT_STATES[state] ?? state, error: null };
+    return { label: "Fehler", error: state?.error ?? JSON.stringify(state) };
+  }
+
+  // HttpError: null | "timeout" | "connect" | {"other": "..."}
+  function httpError(error) {
+    if (error == null) return null;
+    if (error === "timeout") return "Timeout";
+    if (error === "connect") return "Verbindung fehlgeschlagen";
+    return error.other ?? JSON.stringify(error);
+  }
+
+  function isOnline(r) {
+    const { kind, data } = unwrapResult(r);
+    if (kind === "icmp") return data.received > 0;
+    if (kind === "tcp") return data.state === "open";
+    if (kind === "http") return data.status != null && data.status >= 200 && data.status < 400;
+    return false;
+  }
+
+  // Text für die Spalte "Zustand" in der Monitorliste
+  function stateLabel(r) {
+    const { kind, data } = unwrapResult(r);
+    if (kind === "tcp") return portState(data.state).label;
+    if (kind === "http") return data.status != null ? `HTTP ${data.status}` : httpError(data.error) ?? "offline";
+    return isOnline(r) ? "online" : "offline";
+  }
+
+  const ms = (v) => (v != null ? `${v.toFixed(2)} ms` : "–");
+  const sleep = (t) => new Promise((resolve) => setTimeout(resolve, t));
 
   function parseJson(text) {
     try {
@@ -246,8 +296,7 @@
       if (m.paused) {
         cell(tr, "pausiert", "paused");
       } else if (m.latest) {
-        const online = isOnline(m.latest);
-        cell(tr, online ? "online" : "offline", online ? "ok" : "bad");
+        cell(tr, stateLabel(m.latest), isOnline(m.latest) ? "ok" : "bad");
       } else {
         cell(tr, "–", "muted");
       }
@@ -265,13 +314,44 @@
     }
   }
 
-  // "icmp" → "ICMP", {"tcp": {"port": 80}} → "TCP :80", {"http": {"path": "/"}} → "HTTP /"
+  // "icmp" → "ICMP", {"tcp": {"port": 80}} → "TCP :80",
+  // {"http": {"path": "/", "port": 443, "https": true}} → "HTTPS :443 /"
   function strategyName(strategy) {
     if (typeof strategy === "string") return strategy.toUpperCase();
     const [name, fields] = Object.entries(strategy ?? {})[0] ?? ["?", {}];
-    if (fields?.port != null) return `${name.toUpperCase()} :${fields.port}`;
-    if (fields?.path != null) return `${name.toUpperCase()} ${fields.path}`;
-    return name.toUpperCase();
+    const label = name === "http" && fields?.https ? "HTTPS" : name.toUpperCase();
+    const parts = [label];
+    if (fields?.port != null) parts.push(`:${fields.port}`);
+    if (fields?.path != null) parts.push(fields.path);
+    return parts.join(" ");
+  }
+
+  $("strategy").onchange = () => {
+    const s = $("strategy").value;
+    $("portLabel").hidden = s === "icmp";
+    $("pathLabel").hidden = s !== "http";
+    $("httpsLabel").hidden = s !== "http";
+  };
+
+  // Standard-Port mitwechseln, solange der Port noch auf dem Standard des anderen Schemas steht
+  $("https").onchange = () => {
+    const port = $("port");
+    if ($("https").checked && port.value === "80") port.value = "443";
+    if (!$("https").checked && port.value === "443") port.value = "80";
+  };
+
+  // so wie serde MonitorStrat erwartet:
+  // "icmp" | {"tcp": {"port": 80}} | {"http": {"path": "/", "port": 80, "https": false}}
+  function strategyBody() {
+    const port = Number($("port").value);
+    switch ($("strategy").value) {
+      case "tcp":
+        return { tcp: { port } };
+      case "http":
+        return { http: { path: $("path").value.trim(), port, https: $("https").checked } };
+      default:
+        return "icmp";
+    }
   }
 
   $("startForm").onsubmit = (e) => {
@@ -279,7 +359,7 @@
     run(async () => {
       const res = await api("POST", "/monitor/start", {
         target: $("target").value.trim(),
-        strategy: "icmp",
+        strategy: strategyBody(),
         interval_sec: Number($("interval").value),
         timeout_ms: Number($("timeout").value),
         logging: $("logging").checked,
@@ -315,7 +395,7 @@
     if (!id) return;
 
     const m = monitors.find((x) => x.id === id);
-    const title = m ? `${m.ip} · alle ${m.interval_sec} s` : id;
+    const title = m ? `${m.ip} · ${strategyName(m.strategy)} · alle ${m.interval_sec} s` : id;
     $("historyTitle").textContent = title;
     $("logTitle").textContent = title;
     $("history").replaceChildren();
@@ -324,9 +404,30 @@
     run(loadLog);
   }
 
+  // Spalten je Strategie: [Überschrift, CSS-Klasse]
+  const HISTORY_COLUMNS = {
+    icmp: [["Zeit"], ["Status"], ["Antworten", "r"], ["Verlust", "r"], ["Ø RTT", "r"], ["Fehler"]],
+    tcp: [["Zeit"], ["Status"], ["Port", "r"], ["Zustand"], ["Verbindung", "r"], ["Fehler"]],
+    http: [["Zeit"], ["Status"], ["HTTP", "r"], ["Antwortzeit", "r"], ["URL"], ["Fehler"]],
+  };
+
+  function renderHistoryHead(kind) {
+    const tr = document.createElement("tr");
+    for (const [title, className] of HISTORY_COLUMNS[kind] ?? HISTORY_COLUMNS.icmp) {
+      const th = document.createElement("th");
+      th.textContent = title;
+      if (className) th.className = className;
+      tr.append(th);
+    }
+    $("historyHead").replaceChildren(tr);
+  }
+
   async function loadHistory() {
     if (!selectedId) return;
     const { history } = await api("GET", `/monitor/history/${selectedId}`);
+
+    const m = monitors.find((x) => x.id === selectedId);
+    renderHistoryHead(strategyKind(m?.strategy));
 
     const tbody = $("history");
     tbody.replaceChildren();
@@ -338,15 +439,31 @@
 
     for (const r of history.slice().reverse()) {
       const tr = tbody.insertRow();
+      const { kind, data } = unwrapResult(r);
       const online = isOnline(r);
-      const errors = (r.errors ?? [r.error]).filter(Boolean).join(", ");
 
-      cell(tr, new Date(r.at).toLocaleTimeString());
+      cell(tr, new Date(data.at).toLocaleTimeString());
       cell(tr, online ? "online" : "offline", online ? "ok" : "bad");
-      cell(tr, `${r.received}/${r.sent}`, "r");
-      cell(tr, `${Math.round(r.loss_percent)} %`, "r");
-      cell(tr, r.avg_rtt_ms != null ? `${r.avg_rtt_ms.toFixed(2)} ms` : "–", "r");
-      cell(tr, errors || "–", errors ? "" : "muted");
+
+      if (kind === "tcp") {
+        const ps = portState(data.state);
+        cell(tr, data.port, "r");
+        cell(tr, ps.label, online ? "ok" : "bad");
+        cell(tr, ms(data.connect_ms), "r");
+        cell(tr, ps.error || "–", ps.error ? "" : "muted");
+      } else if (kind === "http") {
+        const err = httpError(data.error);
+        cell(tr, data.status ?? "–", "r " + (data.status == null ? "muted" : online ? "ok" : "bad"));
+        cell(tr, ms(data.response_ms), "r");
+        cell(tr, data.url ?? "–", "muted");
+        cell(tr, err || "–", err ? "wrap" : "muted");
+      } else {
+        const errors = (data.errors ?? []).filter(Boolean).join(", ");
+        cell(tr, `${data.received}/${data.sent}`, "r");
+        cell(tr, `${Math.round(data.loss_percent)} %`, "r");
+        cell(tr, ms(data.avg_rtt_ms), "r");
+        cell(tr, errors || "–", errors ? "" : "muted");
+      }
     }
   }
 
@@ -427,6 +544,18 @@
     }
   }
 
+  // Adresse dieses Servers für den HTTP-Test: IPv4 aus der URL, sonst 127.0.0.1
+  const selfIp = () => (/^\d{1,3}(\.\d{1,3}){3}$/.test(location.hostname) ? location.hostname : "127.0.0.1");
+  const selfPort = () => Number(location.port) || (location.protocol === "https:" ? 443 : 80);
+
+  // Start, der fehlschlagen sollte. Legt der Server trotzdem einen Monitor an, wird er wieder gestoppt.
+  async function startExpectFail(overrides) {
+    const res = await raw("POST", "/monitor/start", { body: startBody(overrides) });
+    const id = parseJson(res.text)?.id;
+    if (id) await raw("DELETE", `/monitor/stop/${id}`);
+    return res;
+  }
+
   const scenarios = [
     // ---- API-Key ----
     { name: "Falscher API-Key", expect: 401, run: () => raw("GET", "/status", { key: "falsch" }) },
@@ -459,7 +588,14 @@
     { name: "Timeout unter Minimum (99 ms)", expect: 400, run: () => raw("POST", "/monitor/start", { body: startBody({ timeout_ms: 99 }) }) },
     { name: "Logging fehlt", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBodyWithout("logging") }) },
     { name: "Logging als Text (\"ja\")", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ logging: "ja" }) }) },
-    { name: "Strategie nicht umgesetzt (tcp)", expect: 501, run: () => raw("POST", "/monitor/start", { body: startBody({ strategy: { tcp: { port: 80 } } }) }) },
+    { name: "TCP ohne Port", expect: 422, run: () => startExpectFail({ strategy: { tcp: {} } }) },
+    { name: "TCP-Port über 65535", expect: 422, run: () => startExpectFail({ strategy: { tcp: { port: 70000 } } }) },
+    { name: "TCP-Port als Text", expect: 422, run: () => startExpectFail({ strategy: { tcp: { port: "80" } } }) },
+    { name: "HTTP ohne Port", expect: 422, run: () => startExpectFail({ strategy: { http: { path: "/", https: false } } }) },
+    { name: "HTTP ohne Pfad", expect: 422, run: () => startExpectFail({ strategy: { http: { port: 80, https: false } } }) },
+    { name: "HTTP-Port als Text", expect: 422, run: () => startExpectFail({ strategy: { http: { path: "/", port: "80", https: false } } }) },
+    { name: "HTTP-Pfad ohne / (\"index\")", expect: 400, run: () => startExpectFail({ strategy: { http: { path: "index", port: 80, https: false } } }) },
+    { name: "Strategie nicht umgesetzt (heartbeat)", expect: 501, run: () => startExpectFail({ strategy: "heartbeat" }) },
 
     // ---- Pause / Fortsetzen (mit Testmonitor) ----
     {
@@ -491,6 +627,31 @@
         await raw("POST", `/monitor/pause/${id}`);
         return raw("DELETE", `/monitor/stop/${id}`);
       }),
+    },
+
+    // ---- TCP (mit Testmonitor) ----
+    {
+      name: "Testmonitor TCP (Port 1): erstes Ergebnis",
+      expect: "tcp-Ergebnis",
+      pass: (res) => res.status === 200 && unwrapResult(parseJson(res.text)?.history?.[0]).kind === "tcp",
+      run: () => withMonitor(async (id) => {
+        await sleep(2500); // erster Tick sofort, Timeout 2000 ms
+        return raw("GET", `/monitor/history/${id}`);
+      }, { strategy: { tcp: { port: 1 } } }),
+    },
+
+    // ---- HTTP (mit Testmonitor) ----
+    {
+      name: "Testmonitor HTTP auf diesen Server (GET /)",
+      expect: "HTTP 200",
+      pass: (res) => {
+        const { kind, data } = unwrapResult(parseJson(res.text)?.history?.[0]);
+        return res.status === 200 && kind === "http" && data.status === 200;
+      },
+      run: () => withMonitor(async (id) => {
+        await sleep(2500); // erster Tick sofort, Timeout 2000 ms
+        return raw("GET", `/monitor/history/${id}`);
+      }, { target: selfIp(), strategy: { http: { path: "/", port: selfPort(), https: false } } }),
     },
 
     // ---- Logging (mit Testmonitor) ----

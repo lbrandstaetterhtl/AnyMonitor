@@ -12,11 +12,10 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use sysinfo::System;
 use tokio::sync::broadcast;
+use tokio::time::{Interval, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-
-const HISTORY_LIMIT: usize = 100;
 #[derive(Clone)]
 pub struct AppState {
     pub logger: Arc<Logger>,
@@ -29,7 +28,8 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn start_icmp_monitor(&self, target: Ipv4Addr, requester: Ipv4Addr, interval_sec: u64, timeout: Duration, logging: bool) -> Result<Uuid, StatusCode> {
+
+    pub fn start_monitor(&self, target: Ipv4Addr, requester: Ipv4Addr, interval_sec: u64, timeout: Duration, logging: bool, strat: MonitorStrat) -> Result<Uuid, StatusCode> {
         let id = Uuid::new_v4();
 
         let (events, _) = broadcast::channel(16);
@@ -43,7 +43,7 @@ impl AppState {
             interval_sec,
             history: VecDeque::new(),
             events,
-            strategy: MonitorStrat::Icmp,
+            strategy: strat,
             paused: false,
             timeout,
             log_file,
@@ -75,17 +75,7 @@ impl AppState {
         Ok(entry.clone())
     }
 
-    pub fn record_result(&self, id: Uuid, result: PingResult) {
-        let mut map = self.monitor_entries.lock().unwrap();
 
-        if let Some(entry) = map.get_mut(&id) {
-            if entry.history.len() >= HISTORY_LIMIT {
-                entry.history.pop_front();
-            }
-            
-            entry.history.push_back(result);
-        }
-    }
 
     pub fn get_loop_ct(&self, id: Uuid) -> Result<CancellationToken, Errors> {
         let loops = self.running_loops.lock().unwrap();
@@ -120,8 +110,6 @@ impl AppState {
     }
 
     pub fn pause_monitor(&self, id: Uuid) -> Result<(), Errors> {
-        let entry = self.get_entry(id)?;
-
         let mut map = self.monitor_entries.lock().unwrap();
         let mut loops = self.running_loops.lock().unwrap();
 
@@ -189,6 +177,18 @@ impl AppState {
         let log_file = log_dir.join(file_name);
 
         Ok(log_file)
+    }
+    
+    pub fn extract_monitor_data(&self, id: Uuid) -> Result<(Ipv4Addr, Interval, Duration, MonitorEntry, CancellationToken), Errors> {
+        let entry = self.get_entry(id)?.clone();
+        let (ip, interval, timeout) = entry.extract();
+
+        let ct = self.get_loop_ct(id)?;
+
+        let mut ticker = tokio::time::interval(Duration::from_secs(interval));
+        ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        
+        Ok((ip, ticker, timeout, entry.clone(), ct))
     }
 }
 

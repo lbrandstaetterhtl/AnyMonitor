@@ -115,18 +115,15 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
         return Err(StatusCode::BAD_REQUEST)
     }
 
-    match strat {
-        MonitorStrat::Icmp => {
-            let id = state.start_icmp_monitor(target, requester_ipv4, interval, timeout, logging)?;
-
-            state.logger.runtime_log(format!("monitor with id '{}' started successfully", id).as_str());
-
-            Ok(Json(json!({"message": "icmp monitor started successfully", "id": id})))
-        },
-        MonitorStrat::Http {path} => {Err(StatusCode::NOT_IMPLEMENTED)},
-        MonitorStrat::Tcp {port} => {Err(StatusCode::NOT_IMPLEMENTED)},
-        MonitorStrat::Heartbeat => {Err(StatusCode::NOT_IMPLEMENTED)}
+    if matches!(strat, MonitorStrat::Heartbeat) {
+        return Err(StatusCode::NOT_IMPLEMENTED);
     }
+
+    let id = state.start_monitor(target, requester_ipv4, interval, timeout, logging, strat)?;
+
+    state.logger.runtime_log(format!("monitor with id '{}' started successfully", id).as_str());
+
+    Ok(Json(json!({"message": "monitor started successfully", "id": id})))
 }
 
 async fn get_entry_history(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode> {

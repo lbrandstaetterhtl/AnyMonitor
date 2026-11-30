@@ -35,6 +35,10 @@ impl Logger {
     }
 
     pub fn monitor_log(&self, message: &str, log_file: &String) {
+        if ! self.monitor_log_dir.exists() {
+            fs::create_dir_all(self.monitor_log_dir.clone()).map_err(|e| e.to_string()).unwrap();
+        }
+
         let file = self.monitor_log_dir.join(log_file);
 
         if let Err(e) = self.write_line(message, Some(file.clone())) {
