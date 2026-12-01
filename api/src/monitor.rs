@@ -3,9 +3,8 @@ use std::future::Future;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
-use axum::extract::path::RawPathParamsIter;
 use axum::http::StatusCode;
-use chrono::{DateTime, OutOfRangeError, TimeDelta, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::net::TcpStream;
@@ -15,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use helpers::logger::LoggerMode;
 use crate::app_state::AppState;
-use crate::errors::{Errors, LogAndReturn};
+use crate::errors::LogAndReturn;
 
 const HISTORY_LIMIT: usize = 100;
 

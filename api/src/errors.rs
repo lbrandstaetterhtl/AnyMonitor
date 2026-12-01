@@ -1,4 +1,4 @@
-﻿use std::net::{IpAddr, Ipv4Addr};
+﻿use std::net::IpAddr;
 use reqwest::StatusCode;
 use uuid::Uuid;
 use thiserror::Error;
