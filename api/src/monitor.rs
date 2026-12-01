@@ -5,7 +5,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 use axum::extract::path::RawPathParamsIter;
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, OutOfRangeError, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::net::TcpStream;
@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use helpers::logger::LoggerMode;
 use crate::app_state::AppState;
-use crate::errors::LogAndReturn;
+use crate::errors::{Errors, LogAndReturn};
 
 const HISTORY_LIMIT: usize = 100;
 
@@ -66,8 +66,7 @@ impl HeartbeatResult {
             let now = Utc::now();
 
             let since =  now - last_beat;
-            let grace = chrono::Duration::from_std(Duration::from_secs(interval) + timeout)
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR).unwrap();
+            let grace = chrono::Duration::from_std(Duration::from_secs(interval) + timeout).unwrap_or(TimeDelta::new(10, 0).unwrap());
 
             if since > grace {false} else {true}
         }
