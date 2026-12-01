@@ -1,0 +1,6 @@
+﻿/target/
+**/target/
+.idea/
+service_agent_config.json
+config.json
+*.log
