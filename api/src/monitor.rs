@@ -249,6 +249,14 @@ impl JsonString for PingResult {
         serde_json::to_string_pretty(&json).unwrap_or_default()
     }
 }
+
+impl JsonString for HeartbeatResult {
+    fn to_json_string(&self) -> String {
+        let json = json!({ "result": self });
+        serde_json::to_string_pretty(&json).unwrap_or_default()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MonitorInfo {
     pub id: Uuid,
@@ -400,11 +408,18 @@ async fn full_http_check(ip: Ipv4Addr, port: u16, path: &str, https: bool, state
     result
 }
 
-async fn check_heartbeat(id: Uuid, state: AppState, timeout: Duration, interval: u64) -> HeartbeatResult {
+async fn check_heartbeat(id: Uuid, state: AppState, timeout: Duration, interval: u64, entry: MonitorEntry) -> HeartbeatResult {
     let mut agents = state.agents.lock().unwrap();
     let agent = agents.iter_mut().find(|a| a.id == id).unwrap();
 
-    HeartbeatResult::from_agent(agent.clone(), timeout, interval)
+    let result = HeartbeatResult::from_agent(agent.clone(), timeout, interval);
+
+    if entry.logging {
+        state.logger.set_mode(LoggerMode::Info);
+        state.logger.monitor_log(result.to_json_string().as_str(), &entry.log_file);
+    }
+
+    result
 }
 
 pub struct Loop {
@@ -462,7 +477,7 @@ impl Loop {
             tokio::select! {
                 _ = ct.cancelled() => return Ok(()),
                 _ = ticker.tick() => {
-                    let result = check_heartbeat(id, state.clone(), timeout, entry.interval_sec).await;
+                    let result = check_heartbeat(id, state.clone(), timeout, entry.interval_sec, entry.clone()).await;
 
                     result.record_result(state.clone(), id)
                 }
