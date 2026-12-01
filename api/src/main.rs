@@ -25,6 +25,7 @@ async fn main() -> anyhow::Result<()> {
     let monitor_entries: Arc<Mutex<HashMap<Uuid, MonitorEntry>>> = Arc::new(Mutex::new(HashMap::new()));
     let running_loops = Arc::new(Mutex::new(Vec::new()));
     let shutdown = CancellationToken::new();
+    let agents = Arc::new(Mutex::new(Vec::new()));
     let state = AppState {
         logger: logger_arc,
         config: config_arc,
@@ -32,7 +33,8 @@ async fn main() -> anyhow::Result<()> {
         system: Arc::new(Mutex::new(System::new()?)),
         monitor_entries,
         shutdown,
-        running_loops
+        running_loops,
+        agents
     };
 
     if config.api_key.is_empty() {

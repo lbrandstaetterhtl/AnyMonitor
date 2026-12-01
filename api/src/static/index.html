@@ -47,6 +47,12 @@
     .muted { color: GrayText; }
     #msg { color: #d0453c; min-height: 1.5em; margin: 8px 0 0; }
     td.wrap { white-space: normal; max-width: 340px; overflow-wrap: anywhere; font-size: 12px; }
+    #responses { max-height: 320px; overflow: auto; margin-top: 10px; font-size: 12px; }
+    #responses details { border-bottom: 1px solid #8883; padding: 4px 0; }
+    #responses summary { cursor: pointer; font-variant-numeric: tabular-nums; }
+    #responses summary span { margin-right: 12px; }
+    #responses pre { margin: 6px 0 4px; padding: 8px; border: 1px solid #8883; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #agentJson { margin: 10px 0; padding: 8px; border: 1px solid #8883; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
     #log { max-height: 320px; overflow: auto; margin: 10px 0 0; padding: 8px; border: 1px solid #8883; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
   </style>
 </head>
@@ -57,6 +63,13 @@
   <label>API-Key <input id="key" type="password" autocomplete="off"></label>
 </header>
 <p id="msg"></p>
+
+<section>
+  <h2>Server-Antworten <span class="muted">· neueste oben, Fehler aufgeklappt</span></h2>
+  <label><input id="showBackground" type="checkbox"> automatische Abfragen anzeigen</label>
+  <button id="btnClearResponses" class="secondary">Leeren</button>
+  <div id="responses"></div>
+</section>
 
 <section>
   <h2>Status</h2>
@@ -87,6 +100,26 @@
     </thead>
     <tbody id="monitors"></tbody>
   </table>
+</section>
+
+<section>
+  <h2>Agent registrieren <span class="muted">· Heartbeat-Monitor, zum Testen auch ohne Agent-Programm</span></h2>
+  <form id="agentForm">
+    <input id="agentHost" placeholder="Hostname" required>
+    <input id="agentIp" placeholder="IP des Agents" value="127.0.0.1" required>
+    <label>alle <input id="agentInterval" type="number" min="5" value="10" style="width: 60px"> s</label>
+    <label>Toleranz <input id="agentTimeout" type="number" min="100" step="100" value="5000" style="width: 80px"> ms</label>
+    <label><input id="agentLogging" type="checkbox" checked> Logging</label>
+    <button>Registrieren</button>
+  </form>
+  <div id="agentResult" hidden>
+    <p class="muted">
+      Inhalt für <code>agent.json</code>. Das Token wird nur jetzt angezeigt, der Server speichert nur den Hash.
+    </p>
+    <pre id="agentJson"></pre>
+    <button id="btnBeat" class="secondary">Heartbeat von hier senden</button>
+    <span id="beatResult" class="muted"></span>
+  </div>
 </section>
 
 <section id="historySection" hidden>
@@ -130,33 +163,92 @@
     run(refresh);
   };
 
-  async function api(method, path, body) {
+  // Alle Requests laufen hier durch, damit jede Antwort im Bereich "Server-Antworten" landet.
+  // background = true: automatische Abfrage (alle 5 s), wird nur mit Häkchen angezeigt
+  async function send(method, path, { headers = {}, body, background = false } = {}) {
+    const t0 = performance.now();
+    const elapsed = () => Math.round(performance.now() - t0);
+
+    try {
+      const res = await fetch(path, { method, headers, body });
+      const text = await res.text();
+      logResponse({ method, path, status: res.status, text, ms: elapsed(), background });
+      return { res, text };
+    } catch (e) {
+      logResponse({ method, path, status: 0, text: "Keine Antwort: " + e.message, ms: elapsed(), background });
+      throw e;
+    }
+  }
+
+  function toError(res, text) {
+    const err = new Error(`${res.status} ${res.statusText}${text ? ": " + text : ""}`);
+    err.status = res.status;
+    return err;
+  }
+
+  async function api(method, path, body, background = false) {
     const headers = { "x-api-key": $("key").value };
     if (body) headers["Content-Type"] = "application/json";
 
-    const res = await fetch(path, { method, headers, body: body && JSON.stringify(body) });
-    const text = await res.text();
-
-    if (!res.ok) {
-      const err = new Error(`${res.status} ${res.statusText}${text ? ": " + text : ""}`);
-      err.status = res.status;
-      throw err;
-    }
+    const { res, text } = await send(method, path, { headers, body: body && JSON.stringify(body), background });
+    if (!res.ok) throw toError(res, text);
     return text ? JSON.parse(text) : null;
   }
 
   // wie api(), aber für Antworten, die Text und kein JSON sind (z. B. Log-Dateien)
-  async function apiText(path) {
-    const res = await fetch(path, { headers: { "x-api-key": $("key").value } });
-    const text = await res.text();
-
-    if (!res.ok) {
-      const err = new Error(`${res.status} ${res.statusText}${text ? ": " + text : ""}`);
-      err.status = res.status;
-      throw err;
-    }
+  async function apiText(path, background = false) {
+    const { res, text } = await send("GET", path, { headers: { "x-api-key": $("key").value }, background });
+    if (!res.ok) throw toError(res, text);
     return text;
   }
+
+  // ---------- Server-Antworten ----------
+
+  const MAX_RESPONSES = 100;
+  const MAX_BODY_CHARS = 4000;
+
+  // JSON schön einrücken, sonst Text wie er ist; sehr lange Antworten (Log-Dateien) kürzen
+  function formatBody(text) {
+    if (!text) return "(leer)";
+    const json = parseJson(text);
+    const out = json !== null ? JSON.stringify(json, null, 2) : text;
+    return out.length > MAX_BODY_CHARS ? out.slice(0, MAX_BODY_CHARS) + "\n… (gekürzt)" : out;
+  }
+
+  function span(text, className) {
+    const s = document.createElement("span");
+    s.textContent = text;
+    if (className) s.className = className;
+    return s;
+  }
+
+  function logResponse({ method, path, status, text, ms, background }) {
+    if (background && !$("showBackground").checked) return;
+
+    const ok = status >= 200 && status < 300;
+    const entry = document.createElement("details");
+    const summary = document.createElement("summary");
+
+    summary.append(
+            span(new Date().toLocaleTimeString(), "muted"),
+            span(`${method} ${path}`),
+            span(status === 0 ? "keine Antwort" : String(status), ok ? "ok" : "bad"),
+            span(`${ms} ms`, "muted"),
+    );
+    if (background) summary.append(span("auto", "muted"));
+
+    const pre = document.createElement("pre");
+    pre.textContent = formatBody(text);
+
+    entry.append(summary, pre);
+    entry.open = !ok; // Fehler gleich aufgeklappt
+
+    const box = $("responses");
+    box.prepend(entry);
+    while (box.children.length > MAX_RESPONSES) box.lastChild.remove();
+  }
+
+  $("btnClearResponses").onclick = () => $("responses").replaceChildren();
 
   async function run(action) {
     try {
@@ -218,6 +310,7 @@
     if (kind === "icmp") return data.received > 0;
     if (kind === "tcp") return data.state === "open";
     if (kind === "http") return data.status != null && data.status >= 200 && data.status < 400;
+    if (kind === "heartbeat") return data.alive === true;
     return false;
   }
 
@@ -226,7 +319,28 @@
     const { kind, data } = unwrapResult(r);
     if (kind === "tcp") return portState(data.state).label;
     if (kind === "http") return data.status != null ? `HTTP ${data.status}` : httpError(data.error) ?? "offline";
+    if (kind === "heartbeat") return data.alive ? "lebt" : "kein Heartbeat";
     return isOnline(r) ? "online" : "offline";
+  }
+
+  // HeartbeatResult hat kein eigenes "at", der Zeitpunkt steckt in beat.at
+  function resultTime(kind, data) {
+    const at = kind === "heartbeat" ? data.beat?.at ?? data.at : data.at;
+    return at ? new Date(at).toLocaleTimeString() : "–";
+  }
+
+  function formatUptime(sec) {
+    if (sec == null) return "–";
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    return d ? `${d}d ${h}h ${m}m` : `${h}h ${m}m`;
+  }
+
+  // Zufalls-Hex mit crypto.getRandomValues (crypto.randomUUID gibt es nur unter HTTPS/localhost)
+  function randomHex(bytes) {
+    const arr = crypto.getRandomValues(new Uint8Array(bytes));
+    return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
   const ms = (v) => (v != null ? `${v.toFixed(2)} ms` : "–");
@@ -257,17 +371,17 @@
   let monitors = [];
   let selectedId = null;
 
-  async function refresh() {
+  async function refresh(background = false) {
     if (!$("key").value) return;
 
-    const { infos } = await api("GET", "/monitor/info/all");
+    const { infos } = await api("GET", "/monitor/info/all", null, background);
     monitors = infos;
     renderMonitors();
 
     if (selectedId) {
       if (monitors.some((m) => m.id === selectedId)) {
-        await loadHistory();
-        await loadLog();
+        await loadHistory(background);
+        await loadLog(background);
       } else {
         select(null);
       }
@@ -369,6 +483,54 @@
     });
   };
 
+  // ---------- Agent ----------
+
+  let lastAgent = null; // { id, token } des zuletzt hier registrierten Agents
+
+  $("agentForm").onsubmit = (e) => {
+    e.preventDefault();
+    run(async () => {
+      const token = randomHex(16);
+      const interval = Number($("agentInterval").value);
+
+      const res = await api("POST", "/agent/register", {
+        token,
+        hostname: $("agentHost").value.trim(),
+        monitor_req: {
+          target: $("agentIp").value.trim(),
+          strategy: "heartbeat",
+          interval_sec: interval,
+          timeout_ms: Number($("agentTimeout").value),
+          logging: $("agentLogging").checked,
+        },
+      });
+
+      lastAgent = { id: res.id, token };
+      $("agentJson").textContent = JSON.stringify(
+              { server_url: location.origin, monitor_id: res.id, token, interval_sec: interval },
+              null,
+              2,
+      );
+      $("beatResult").textContent = "";
+      $("agentResult").hidden = false;
+
+      await refresh();
+      select(res.id);
+    });
+  };
+
+  $("btnBeat").onclick = async () => {
+    if (!lastAgent) return;
+    const res = await raw("POST", "/agent/heartbeat", {
+      key: null,
+      agentToken: lastAgent.token,
+      body: JSON.stringify({ id: lastAgent.id, uptime: 3600, agent_version: "ui" }),
+    });
+    $("beatResult").textContent = `${res.status} ${res.text}`;
+    $("beatResult").className = res.status >= 200 && res.status < 300 ? "ok" : "bad";
+    run(refresh);
+  };
+
   async function action(name, id) {
     await api("POST", `/monitor/${name}/${id}`);
     await refresh();
@@ -409,6 +571,7 @@
     icmp: [["Zeit"], ["Status"], ["Antworten", "r"], ["Verlust", "r"], ["Ø RTT", "r"], ["Fehler"]],
     tcp: [["Zeit"], ["Status"], ["Port", "r"], ["Zustand"], ["Verbindung", "r"], ["Fehler"]],
     http: [["Zeit"], ["Status"], ["HTTP", "r"], ["Antwortzeit", "r"], ["URL"], ["Fehler"]],
+    heartbeat: [["Zeit"], ["Status"], ["Uptime Agent", "r"], ["Agent-Version"]],
   };
 
   function renderHistoryHead(kind) {
@@ -422,9 +585,9 @@
     $("historyHead").replaceChildren(tr);
   }
 
-  async function loadHistory() {
+  async function loadHistory(background = false) {
     if (!selectedId) return;
-    const { history } = await api("GET", `/monitor/history/${selectedId}`);
+    const { history } = await api("GET", `/monitor/history/${selectedId}`, null, background);
 
     const m = monitors.find((x) => x.id === selectedId);
     renderHistoryHead(strategyKind(m?.strategy));
@@ -442,10 +605,13 @@
       const { kind, data } = unwrapResult(r);
       const online = isOnline(r);
 
-      cell(tr, new Date(data.at).toLocaleTimeString());
+      cell(tr, resultTime(kind, data));
       cell(tr, online ? "online" : "offline", online ? "ok" : "bad");
 
-      if (kind === "tcp") {
+      if (kind === "heartbeat") {
+        cell(tr, formatUptime(data.beat?.uptime_sec), "r");
+        cell(tr, data.beat?.agent_version ?? "–", data.beat?.agent_version ? "" : "muted");
+      } else if (kind === "tcp") {
         const ps = portState(data.state);
         cell(tr, data.port, "r");
         cell(tr, ps.label, online ? "ok" : "bad");
@@ -469,13 +635,13 @@
 
   // ---------- Log ----------
 
-  async function loadLog() {
+  async function loadLog(background = false) {
     if (!selectedId) return;
     const pre = $("log");
 
     let text;
     try {
-      text = await apiText(`/monitor/log/${selectedId}`);
+      text = await apiText(`/monitor/log/${selectedId}`, background);
     } catch (e) {
       // 404: Logging für diesen Monitor aus, oder es wurde noch nichts geschrieben
       if (e.status === 404) {
@@ -508,14 +674,15 @@
   const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
 
   // Request ohne die Komfortfunktionen von api(): eigener Key, eigener Body, eigener Content-Type
-  async function raw(method, path, { key = $("key").value, body, contentType = "application/json" } = {}) {
+  async function raw(method, path, { key = $("key").value, agentToken, body, contentType = "application/json" } = {}) {
     const headers = {};
     if (key !== null) headers["x-api-key"] = key;
+    if (agentToken != null) headers["x-agent-token"] = agentToken;
     if (body !== undefined) headers["Content-Type"] = contentType;
 
     try {
-      const res = await fetch(path, { method, headers, body });
-      return { status: res.status, text: await res.text() };
+      const { res, text } = await send(method, path, { headers, body });
+      return { status: res.status, text };
     } catch {
       return { status: 0, text: "Keine Antwort: Verbindung abgebrochen (z. B. durch panic! im Handler)." };
     }
@@ -554,6 +721,42 @@
     const id = parseJson(res.text)?.id;
     if (id) await raw("DELETE", `/monitor/stop/${id}`);
     return res;
+  }
+
+  // ---- Agent-Helfer ----
+
+  const registerBody = ({ token = randomHex(16), hostname = "test-" + randomHex(4), monitor = {} } = {}) =>
+          JSON.stringify({
+            token,
+            hostname,
+            monitor_req: { target: "127.0.0.1", strategy: "heartbeat", interval_sec: 5, timeout_ms: 2000, logging: true, ...monitor },
+          });
+
+  const beatBody = (id) => JSON.stringify({ id, uptime: 3600, agent_version: "ui-test" });
+
+  const sendBeat = (id, agentToken) => raw("POST", "/agent/heartbeat", { key: null, agentToken, body: beatBody(id) });
+
+  // Registrierung, die fehlschlagen sollte. Legt der Server trotzdem etwas an, wird der Monitor wieder gestoppt.
+  async function registerExpectFail(options) {
+    const res = await raw("POST", "/agent/register", options);
+    const id = parseJson(res.text)?.id;
+    if (id) await raw("DELETE", `/monitor/stop/${id}`);
+    return res;
+  }
+
+  // Registriert einen Test-Agent mit zufälligem Hostnamen, führt die Schritte aus, stoppt den Monitor danach
+  async function withAgent(steps) {
+    const token = randomHex(16);
+    const hostname = "test-" + randomHex(4);
+    const reg = await raw("POST", "/agent/register", { body: registerBody({ token, hostname }) });
+    const id = parseJson(reg.text)?.id;
+    if (!id) return { status: reg.status, text: "Test-Agent konnte nicht registriert werden: " + reg.text };
+
+    try {
+      return await steps({ id, token, hostname });
+    } finally {
+      await raw("DELETE", `/monitor/stop/${id}`);
+    }
   }
 
   const scenarios = [
@@ -595,7 +798,54 @@
     { name: "HTTP ohne Pfad", expect: 422, run: () => startExpectFail({ strategy: { http: { port: 80, https: false } } }) },
     { name: "HTTP-Port als Text", expect: 422, run: () => startExpectFail({ strategy: { http: { path: "/", port: "80", https: false } } }) },
     { name: "HTTP-Pfad ohne / (\"index\")", expect: 400, run: () => startExpectFail({ strategy: { http: { path: "index", port: 80, https: false } } }) },
-    { name: "Strategie nicht umgesetzt (heartbeat)", expect: 501, run: () => startExpectFail({ strategy: "heartbeat" }) },
+    { name: "Heartbeat über /monitor/start (nur über /agent/register)", expect: 400, run: () => startExpectFail({ strategy: "heartbeat" }) },
+
+    // ---- Agent ----
+    { name: "Agent registrieren ohne API-Key", expect: 401, run: () => registerExpectFail({ key: null, body: registerBody() }) },
+    { name: "Agent registrieren: Strategie icmp", expect: 400, run: () => registerExpectFail({ body: registerBody({ monitor: { strategy: "icmp" } }) }) },
+    {
+      name: "Agent registrieren: Token fehlt",
+      expect: 422,
+      run: () => {
+        const body = JSON.parse(registerBody());
+        delete body.token;
+        return registerExpectFail({ body: JSON.stringify(body) });
+      },
+    },
+    { name: "Heartbeat ohne Token", expect: 401, run: () => sendBeat(UNKNOWN_ID, null) },
+    { name: "Heartbeat für unbekannte Agent-ID", expect: 404, run: () => sendBeat(UNKNOWN_ID, randomHex(16)) },
+    {
+      name: "Test-Agent: Heartbeat mit richtigem Token",
+      expect: 200,
+      run: () => withAgent(({ id, token }) => sendBeat(id, token)),
+    },
+    {
+      name: "Test-Agent: Heartbeat mit falschem Token",
+      expect: 401,
+      run: () => withAgent(({ id }) => sendBeat(id, randomHex(16))),
+    },
+    {
+      name: "Test-Agent: gleicher Hostname nochmal",
+      expect: 409,
+      run: () => withAgent(({ hostname }) => registerExpectFail({ body: registerBody({ hostname }) })),
+    },
+    {
+      name: "Test-Agent: Heartbeat landet im Verlauf",
+      expect: "heartbeat-Ergebnis",
+      pass: (res) => res.status === 200 && (parseJson(res.text)?.history ?? []).some((r) => unwrapResult(r).kind === "heartbeat"),
+      run: () => withAgent(async ({ id, token }) => {
+        await sendBeat(id, token);
+        return raw("GET", `/monitor/history/${id}`);
+      }),
+    },
+    {
+      name: "Test-Agent: Heartbeat nach Stopp",
+      expect: 404,
+      run: () => withAgent(async ({ id, token }) => {
+        await raw("DELETE", `/monitor/stop/${id}`);
+        return sendBeat(id, token);
+      }),
+    },
 
     // ---- Pause / Fortsetzen (mit Testmonitor) ----
     {
@@ -712,7 +962,7 @@
   // ---------- Start ----------
 
   run(refresh);
-  setInterval(() => run(refresh), 5000);
+  setInterval(() => run(() => refresh(true)), 5000);
 </script>
 
 </body>

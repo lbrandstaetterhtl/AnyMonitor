@@ -1,4 +1,4 @@
-﻿use std::net::{IpAddr};
+﻿use std::net::{IpAddr, Ipv4Addr};
 use reqwest::StatusCode;
 use uuid::Uuid;
 use thiserror::Error;
@@ -19,6 +19,12 @@ pub enum Errors {
     AlreadyPaused { id: Uuid },
     #[error("monitor with id {id} is not paused")]
     NotPaused { id: Uuid },
+    #[error("Blocked unauthorized request to {path} from {ip} | invalid agent token was given")]
+    InvalidAgentToken {ip: IpAddr, path: String},
+    #[error("Blocked unauthorized request to {path} from {ip} | no agent token was given")]
+    NoAgentToken {ip: IpAddr, path: String},
+    #[error("agent with id {id} not found")]
+    AgentNotFound { id: Uuid },
 }
 
 impl Errors {
@@ -31,6 +37,9 @@ impl Errors {
             Errors::InvalidDataGiven => StatusCode::BAD_REQUEST,
             Errors::AlreadyPaused {id: _} => StatusCode::CONFLICT,
             Errors::NotPaused {id: _} => StatusCode::CONFLICT,
+            Errors::NoAgentToken {ip: _, path: _} => StatusCode::UNAUTHORIZED,
+            Errors::InvalidAgentToken {ip: _, path: _} => StatusCode::UNAUTHORIZED,
+            Errors::AgentNotFound {id: _} => StatusCode::NOT_FOUND
         }
     }
 }

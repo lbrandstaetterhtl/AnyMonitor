@@ -1,6 +1,6 @@
 ﻿use crate::app_state::AppState;
-use crate::monitor::{MonitorInfo, MonitorStrat};
-use crate::requests::MonitorReq;
+use crate::monitor::{Agent, Heartbeat, HeartbeatResult, MonitorInfo, MonitorStrat, RecordResult};
+use crate::requests::{AgentReq, HeartBeatReq, MonitorReq};
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{header, HeaderMap};
 use axum::routing::{delete, get, post};
@@ -39,17 +39,20 @@ pub fn get_router() -> Router<AppState> {
         .route("/resume/{id}", post(resume_loop))
         .route("/log/{id}", get(get_entry_log_file));
 
+    let agent_routes = Router::new()
+        .route("/heartbeat", post(record_heartbeat))
+        .route("/register", post(register_agent));
+
     Router::new()
         .route("/", get(root))
         .route("/status", get(status))
         .nest("/monitor", monitor_routes)
         .route("/ui", get(ui))
+        .nest("/agent", agent_routes)
 }
 
 async fn status(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Result<Json<Value>, StatusCode> {
-    let key = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
-
-    require_key(key, State(state.clone()), addr, "/status".to_string()).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, "/status".to_string()).log_and_return(&state.logger)?;
 
     let uptime_sec = state.started_at.elapsed().as_secs();
     state.logger.set_mode(LoggerMode::Info);
@@ -90,8 +93,7 @@ async fn status(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(a
 }
 
 async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, Json(req): Json<MonitorReq>) -> Result<Json<Value>, StatusCode> {
-    let key = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
-    require_key(key, State(state.clone()), addr, "/monitor/start".to_string()).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, "/monitor/start".to_string()).log_and_return(&state.logger)?;
 
     state.logger.set_mode(LoggerMode::Info);
     state.logger.runtime_log(format!("/monitor/start was called from {}", addr.ip()).as_str());
@@ -115,10 +117,6 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
         return Err(StatusCode::BAD_REQUEST)
     }
 
-    if matches!(strat, MonitorStrat::Heartbeat) {
-        return Err(StatusCode::NOT_IMPLEMENTED);
-    }
-
     let id = state.start_monitor(target, requester_ipv4, interval, timeout, logging, strat)?;
 
     state.logger.runtime_log(format!("monitor with id '{}' started successfully", id).as_str());
@@ -127,8 +125,7 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
 }
 
 async fn get_entry_history(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode> {
-    let key = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
-    require_key(key, State(state.clone()), addr, format!("monitor/history/{}", id)).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("monitor/history/{}", id)).log_and_return(&state.logger)?;
 
     state.logger.set_mode(LoggerMode::Info);
     state.logger.runtime_log(format!("/monitor/history/{} was called from {}", id, addr.ip()).as_str());
@@ -139,8 +136,7 @@ async fn get_entry_history(State(state): State<AppState>, headers: HeaderMap, Co
 }
 
 async fn get_entry_info(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode>{
-    let key = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
-    require_key(key, State(state.clone()), addr, format!("/monitor/info/{}", id)).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/monitor/info/{}", id)).log_and_return(&state.logger)?;
 
     state.logger.set_mode(LoggerMode::Info);
     state.logger.runtime_log(format!("/monitor/info/{} was called from {}", id, addr.ip()).as_str());
@@ -157,7 +153,8 @@ fn to_mb(bytes: u64) -> f64 {
     (mb * 10.0).round() / 10.0
 }
 
-fn require_key(key: &str, State(state): State<AppState>, addr: SocketAddr, path: String) -> Result<(), Errors>{
+fn require_key(headers: HeaderMap, state: AppState, addr: SocketAddr, path: String) -> Result<(), Errors> {
+    let key = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
     if key.is_empty() {
         Err(Errors::NoApiKey {ip: addr.ip(), path})
     }
@@ -169,8 +166,25 @@ fn require_key(key: &str, State(state): State<AppState>, addr: SocketAddr, path:
     }
 }
 
+fn require_agent_token(headers: HeaderMap, state: AppState, addr: SocketAddr, path: String, id: Uuid) -> Result<(), Errors> {
+    let given_token = headers.get("x-agent-token").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
+
+    if given_token.is_empty() {
+        return Err(Errors::NoAgentToken {ip: addr.ip(), path})
+    }
+
+    let real_token = state.get_agent_token(id)?;
+
+    if AppState::hash_token(given_token) != real_token {
+        return Err(Errors::InvalidAgentToken {ip: addr.ip(), path})
+    }
+
+    Ok(())
+}
+
 use crate::errors::{Errors, LogAndReturn};
 use axum::response::{Html, IntoResponse};
+use chrono::Utc;
 
 async fn ui(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Result<Html<&'static str>, StatusCode> {
     state.logger.set_mode(LoggerMode::Info);
@@ -179,8 +193,7 @@ async fn ui(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<Socket
 }
 
 async fn stop_monitor(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode> {
-    let key = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
-    require_key(key, State(state.clone()), addr, format!("/monitor/{}", id)).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/monitor/{}", id)).log_and_return(&state.logger)?;
 
     state.logger.set_mode(LoggerMode::Info);
     state.logger.runtime_log(format!("/monitor/stop/{} was called from {}", id, addr.ip()).as_str());
@@ -196,8 +209,7 @@ async fn stop_monitor(State(state): State<AppState>, ConnectInfo(addr): ConnectI
 }
 
 async fn get_all_entries(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
-    let key = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
-    require_key(key, State(state.clone()), addr, "/monitor/info/all".to_string()).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, "/monitor/info/all".to_string()).log_and_return(&state.logger)?;
 
     state.logger.set_mode(LoggerMode::Info);
     state.logger.runtime_log(format!("/monitor/info/all was called from {}", addr.ip()).as_str());
@@ -215,8 +227,7 @@ async fn get_all_entries(State(state): State<AppState>, ConnectInfo(addr): Conne
 }
 
 async fn pause_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode> {
-    let key = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
-    require_key(key, State(state.clone()), addr, format!("/monitor/pause/{}", id)).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/monitor/pause/{}", id)).log_and_return(&state.logger)?;
 
     state.logger.set_mode(LoggerMode::Info);
     state.logger.runtime_log(format!("/monitor/pause/{} was called from {}", id, addr.ip()).as_str());
@@ -227,8 +238,7 @@ async fn pause_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectInf
 }
 
 async fn resume_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode> {
-    let key = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
-    require_key(key, State(state.clone()), addr, format!("/monitor/resume/{}", id)).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/monitor/resume/{}", id)).log_and_return(&state.logger)?;
 
     state.logger.set_mode(LoggerMode::Info);
     state.logger.runtime_log(format!("/monitor/resume/{} was called from {}", id, addr.ip()).as_str());
@@ -239,8 +249,7 @@ async fn resume_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectIn
 }
 
 async fn get_entry_log_file(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<impl IntoResponse, StatusCode> {
-    let key = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
-    require_key(key, State(state.clone()), addr, format!("/monitor/log/{}", id)).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/monitor/log/{}", id)).log_and_return(&state.logger)?;
 
     state.logger.set_mode(LoggerMode::Info);
     state.logger.runtime_log(format!("/monitor/log/{} was called from {}", id, addr.ip()).as_str());
@@ -253,4 +262,70 @@ async fn get_entry_log_file(State(state): State<AppState>, ConnectInfo(addr): Co
     })?;
 
     Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], content))
+}
+
+async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(req): Json<HeartBeatReq>) -> Result<Json<Value>, StatusCode> {
+    let id = req.id;
+    require_agent_token(headers, state.clone(), addr, "/heartbeat/send".to_string(), id).log_and_return(&state.logger)?;
+
+    state.logger.set_mode(LoggerMode::Info);
+    state.logger.runtime_log(format!("/agent/heartbeat was called from {}", addr.ip()).as_str());
+
+    let entry = state.get_entry(id).log_and_return(&state.logger)?;
+
+    if IpAddr::V4(entry.ip) != addr.ip() {
+        state.logger.set_mode(LoggerMode::Warn);
+        state.logger.runtime_log(format!("ip from connect info is not the agent | connect info: {}, agent: {}", addr.ip(), entry.ip).as_str());
+        return Err(StatusCode::FORBIDDEN)
+    }
+
+    let agent_version = req.agent_version;
+    let uptime = req.uptime;
+
+    let beat = Heartbeat {at: Utc::now(), uptime_sec: Some(uptime), agent_version: Some(agent_version)};
+
+    let mut agents = state.agents.lock().unwrap();
+
+    let agent = agents.iter_mut().find(|a| a.id == id).ok_or(StatusCode::NOT_FOUND)?;
+
+    agent.last_beat = Some(Utc::now());
+    agent.beat = Some(beat);
+
+    Ok(Json(json!({"message": "successfully received heartbeat", "received": true})))
+}
+
+async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(req): Json<AgentReq>) -> Result<Json<Value>, StatusCode> {
+    require_key(headers.clone(), state.clone(), addr, "/agent/register".to_string()).log_and_return(&state.logger)?;
+
+    state.logger.set_mode(LoggerMode::Info);
+    state.logger.runtime_log(format!("/agent/register was called from {}", addr.ip()).as_str());
+
+    let hostname = req.hostname;
+    let monitor_req = req.monitor_req;
+
+    {
+        let agents = state.agents.lock().unwrap();
+
+        if agents.iter().any(|a| a.hostname == hostname) {
+            return Err(StatusCode::CONFLICT)
+        }
+
+        match monitor_req.strategy {
+            MonitorStrat::Heartbeat => {},
+            _ => return Err(StatusCode::BAD_REQUEST)
+        }
+    }
+
+    let monitor_result = monitor(State(state.clone()), headers, ConnectInfo(addr), Json(monitor_req)).await?;
+
+    let mut agents = state.agents.lock().unwrap();
+
+    let token = AppState::hash_token(req.token.as_str());
+    let id = monitor_result.get("id").and_then(|v| v.as_str()).and_then(|s| Uuid::parse_str(s).ok()).ok_or(StatusCode::NOT_FOUND)?;
+
+    let agent = Agent {hostname, token, id, beat: None, last_beat: None};
+
+    agents.push(agent);
+
+    Ok(Json(json!({"message": "agent registered successfully", "id": id})))
 }

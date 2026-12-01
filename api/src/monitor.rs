@@ -3,7 +3,7 @@ use std::future::Future;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
-use axum::body::HttpBody;
+use axum::extract::path::RawPathParamsIter;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,6 @@ use serde_json::json;
 use tokio::net::TcpStream;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
-use tokio::time::{MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use helpers::logger::LoggerMode;
@@ -35,6 +34,47 @@ pub enum MonitorStrat {
     Http { path: String, port: u16, https: bool},
     Tcp { port: u16},
     Heartbeat
+}
+
+#[derive(Clone)]
+pub struct Agent {
+    pub hostname: String,
+    pub token: [u8; 32],
+    pub id: Uuid,
+    pub beat: Option<Heartbeat>,
+    pub last_beat: Option<DateTime<Utc>>
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Heartbeat {
+    pub at: DateTime<Utc>,
+    pub uptime_sec: Option<u64>,
+    pub agent_version: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct HeartbeatResult {
+    pub beat: Option<Heartbeat>,
+    pub alive: bool
+}
+
+impl HeartbeatResult {
+    pub fn from_agent(agent: Agent, timeout: Duration, interval: u64) -> Self {
+        let beat = agent.beat;
+        let alive = if beat.is_some() {
+            let last_beat = agent.last_beat.unwrap();
+            let now = Utc::now();
+
+            let since =  now - last_beat;
+            let grace = chrono::Duration::from_std(Duration::from_secs(interval) + timeout)
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR).unwrap();
+
+            if since > grace {false} else {true}
+        }
+        else {false};
+
+        HeartbeatResult {beat, alive}
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -61,11 +101,6 @@ pub enum HttpError {
     Timeout,
     Connect,
     Other(String),
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct HeartbeatResult {
-
 }
 
 impl StratToLoop for MonitorStrat {
@@ -121,6 +156,20 @@ impl RecordResult for HttpResult {
                 entry.history.pop_front();
             }
             entry.history.push_back(CheckResult::Http(self.clone()));
+        }
+    }
+}
+
+impl RecordResult for HeartbeatResult {
+    fn record_result(self, state: AppState, id: Uuid) {
+        let mut map = state.monitor_entries.lock().unwrap();
+        if let Some(entry) = map.get_mut(&id) {
+            let _ = entry.events.send(CheckResult::Heartbeat(self.clone()));
+
+            if entry.history.len() >= HISTORY_LIMIT {
+                entry.history.pop_front();
+            }
+            entry.history.push_back(CheckResult::Heartbeat(self.clone()));
         }
     }
 }
@@ -324,7 +373,7 @@ async fn full_http_check(ip: Ipv4Addr, port: u16, path: &str, https: bool, state
     let url = format!("{scheme}://{ip}:{port}{path}");
     let start = Instant::now();
 
-    let mut client = reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         .user_agent("AnyMonitor/0.1").build().unwrap();
 
     let (status, error) = match client.get(&url).timeout(timeout).send().await {
@@ -350,6 +399,13 @@ async fn full_http_check(ip: Ipv4Addr, port: u16, path: &str, https: bool, state
     }
 
     result
+}
+
+async fn check_heartbeat(id: Uuid, state: AppState, timeout: Duration, interval: u64) -> HeartbeatResult {
+    let mut agents = state.agents.lock().unwrap();
+    let agent = agents.iter_mut().find(|a| a.id == id).unwrap();
+
+    HeartbeatResult::from_agent(agent.clone(), timeout, interval)
 }
 
 pub struct Loop {
@@ -401,6 +457,17 @@ impl Loop {
     }
 
     pub async fn heartbeat_loop(id: Uuid, state: AppState) -> Result<(), StatusCode> {
-        Err(StatusCode::NOT_IMPLEMENTED)
+        let (_, mut ticker, timeout, _, ct) = state.extract_monitor_data(id).log_and_return(&state.logger)?;
+        let entry = state.get_entry(id).log_and_return(&state.logger)?;
+        loop {
+            tokio::select! {
+                _ = ct.cancelled() => return Ok(()),
+                _ = ticker.tick() => {
+                    let result = check_heartbeat(id, state.clone(), timeout, entry.interval_sec).await;
+
+                    result.record_result(state.clone(), id)
+                }
+            }
+        }
     }
 }

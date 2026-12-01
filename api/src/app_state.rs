@@ -1,6 +1,6 @@
 ﻿use crate::errors::{Errors, LogAndReturn};
-use crate::monitor::{JsonString, Loop, MonitorInfo, MonitorStrat, StratToLoop};
-use crate::monitor::{MonitorEntry, PingResult};
+use crate::monitor::{Agent, JsonString, Loop, MonitorInfo, MonitorStrat, StratToLoop};
+use crate::monitor::{MonitorEntry};
 use axum::http::StatusCode;
 use helpers::config::Config;
 use helpers::logger::{Logger, LoggerMode};
@@ -15,6 +15,7 @@ use tokio::sync::broadcast;
 use tokio::time::{Interval, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+use sha2::{Digest, Sha256};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -24,11 +25,11 @@ pub struct AppState {
     pub system: Arc<Mutex<System>>,
     pub monitor_entries: Arc<Mutex<HashMap<Uuid, MonitorEntry>>>,
     pub shutdown: CancellationToken,
-    pub running_loops: Arc<Mutex<Vec<Loop>>>
+    pub running_loops: Arc<Mutex<Vec<Loop>>>,
+    pub agents: Arc<Mutex<Vec<Agent>>>
 }
 
 impl AppState {
-
     pub fn start_monitor(&self, target: Ipv4Addr, requester: Ipv4Addr, interval_sec: u64, timeout: Duration, logging: bool, strat: MonitorStrat) -> Result<Uuid, StatusCode> {
         let id = Uuid::new_v4();
 
@@ -61,7 +62,7 @@ impl AppState {
             self.logger.monitor_log(format!("monitor with id '{}' started successfully", id).as_str(), &entry.log_file);
             self.logger.monitor_log(info.to_json_string().as_str(), &entry.log_file);
         }
-        
+
         Ok(id)
     }
 
@@ -69,19 +70,18 @@ impl AppState {
         let map = self.monitor_entries.lock().unwrap();
 
         let Some(entry) = map.get(&id) else {
-            return Err(Errors::EntryNotFound {id});
+            return Err(Errors::EntryNotFound { id });
         };
 
         Ok(entry.clone())
     }
 
 
-
     pub fn get_loop_ct(&self, id: Uuid) -> Result<CancellationToken, Errors> {
         let loops = self.running_loops.lock().unwrap();
 
         let Some(running) = loops.iter().find(|l| l.id == id) else {
-            return Err(Errors::LoopNotFound {id});
+            return Err(Errors::LoopNotFound { id });
         };
 
         Ok(running.ct.clone())
@@ -159,12 +159,12 @@ impl AppState {
         Ok(())
     }
 
-    fn spawn_loop(&self, id: Uuid,) -> Result<(), Errors> {
+    fn spawn_loop(&self, id: Uuid, ) -> Result<(), Errors> {
         let strategy = self.get_entry(id)?.strategy;
         let mut loops = self.running_loops.lock().unwrap();
         let ct = self.shutdown.child_token();
         let handle = tokio::spawn(strategy.clone().run_loop(id, self.clone()));
-        loops.push(Loop { id, handle, ct});
+        loops.push(Loop { id, handle, ct });
         Ok(())
     }
 
@@ -178,7 +178,7 @@ impl AppState {
 
         Ok(log_file)
     }
-    
+
     pub fn extract_monitor_data(&self, id: Uuid) -> Result<(Ipv4Addr, Interval, Duration, MonitorEntry, CancellationToken), Errors> {
         let entry = self.get_entry(id)?.clone();
         let (ip, interval, timeout) = entry.extract();
@@ -187,9 +187,22 @@ impl AppState {
 
         let mut ticker = tokio::time::interval(Duration::from_secs(interval));
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        
+
         Ok((ip, ticker, timeout, entry.clone(), ct))
     }
+
+    pub fn get_agent_token(&self, id: Uuid) -> Result<[u8; 32], Errors> {
+        let agent = self.get_agent(id)?.clone();
+        let token = agent.token.clone();
+
+        Ok(token)
+    }
+
+    pub fn get_agent(&self, id: Uuid) -> Result<Agent, Errors> {
+        Ok(self.agents.lock().unwrap().iter().find(|a| a.id == id).ok_or(Errors::AgentNotFound { id })?.clone())
+    }
+
+    pub fn hash_token(token: &str) -> [u8; 32] {
+        Sha256::digest(token.as_bytes()).into()
+    }
 }
-
-
