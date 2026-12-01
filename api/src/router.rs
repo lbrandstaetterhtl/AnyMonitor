@@ -326,6 +326,5 @@ async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): Connec
     let agent = Agent {hostname, token, id, beat: None, last_beat: None};
 
     agents.push(agent);
-
     Ok(Json(json!({"message": "agent registered successfully", "id": id})))
 }
