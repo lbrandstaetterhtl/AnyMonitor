@@ -49,7 +49,7 @@ pub struct Agent {
 pub struct Heartbeat {
     pub at: DateTime<Utc>,
     pub uptime_sec: Option<u64>,
-    pub agent_version: Option<String>,
+    pub agent_version: Option<String>
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
