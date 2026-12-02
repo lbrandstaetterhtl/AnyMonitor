@@ -32,9 +32,14 @@ pub struct AppState {
 
 impl AppState {
     pub fn start_monitor(&self, requester: Ipv4Addr, interval_sec: u64, timeout: Duration, logging: bool, strat: MonitorStrat) -> Result<Uuid, StatusCode> {
-        let id = match strat.clone() {
-            MonitorStrat::Heartbeat { mac} => self.get_agent_with_mac(AppState::normalize_mac(mac.as_str())).log_and_return(&self.logger)?.id,
-            _ => Uuid::new_v4()
+        let strat = match strat {
+            MonitorStrat::Heartbeat { mac } => MonitorStrat::Heartbeat { mac: AppState::normalize_mac(&mac) },
+            other => other,
+        };
+
+        let id = match &strat {
+            MonitorStrat::Heartbeat { mac } => self.get_agent_with_mac(mac.clone()).log_and_return(&self.logger)?.id,
+            _ => Uuid::new_v4(),
         };
 
         if self.get_entry(id).is_ok() {
@@ -198,6 +203,7 @@ impl AppState {
     }
 
     pub fn get_agent_with_mac(&self, mac: String) -> Result<Agent, Errors> {
+        let mac = AppState::normalize_mac(mac.as_str());
         Ok(self.agents.lock().unwrap().iter().find(|a| a.mac == mac).ok_or(Errors::AgentMacNotFound {mac})?.clone())
     }
 

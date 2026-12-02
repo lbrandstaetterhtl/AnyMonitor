@@ -266,7 +266,7 @@ async fn get_entry_log_file(State(state): State<AppState>, ConnectInfo(addr): Co
 
 async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(req): Json<HeartBeatReq>) -> Result<Json<Value>, StatusCode> {
     let id = req.id;
-    require_agent_token(headers, state.clone(), addr, "/heartbeat/send".to_string(), id).log_and_return(&state.logger)?;
+    require_agent_token(headers, state.clone(), addr, "/agnt/heartbeat".to_string(), id).log_and_return(&state.logger)?;
 
     state.logger.set_mode(LoggerMode::Info);
     state.logger.runtime_log(format!("/agent/heartbeat was called from {}", addr.ip()).as_str());
@@ -309,14 +309,16 @@ async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): Connec
 
     let mut agents = state.agents.lock().unwrap();
 
-    if agents.iter().any(|a| a.hostname == hostname || a.mac == req.mac) {
+    let mac = AppState::normalize_mac(req.mac.as_str());
+
+    if agents.iter().any(|a| a.hostname == hostname || a.mac == mac) {
         return Err(StatusCode::CONFLICT)
     }
 
     let token = AppState::hash_token(req.token.as_str());
     let id = Uuid::new_v4();
 
-    let mac = AppState::normalize_mac(req.mac.as_str());
+
     let agent = Agent {hostname, token, id, beat: None, last_beat: None, mac};
 
     agents.push(agent);
