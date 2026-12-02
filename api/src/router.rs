@@ -85,10 +85,12 @@ async fn status(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(a
     let _ = state.logger.runtime_log(&message);
 
     let loop_count = state.running_loops.lock().unwrap().len();
+    let registered_agents = state.agents.lock().unwrap().len();
     Ok(Json(json!({
         "uptime_sec": uptime_sec,
         "process": process,
-        "running_loops": loop_count
+        "running_loops": loop_count,
+        "registered_agents": registered_agents
     })))
 }
 
