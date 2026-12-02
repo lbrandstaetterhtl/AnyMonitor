@@ -1,5 +1,4 @@
-﻿use std::fmt::format;
-use crate::app_state::AppState;
+﻿use crate::app_state::AppState;
 use crate::monitor::{Agent, Heartbeat, MonitorInfo, MonitorStrat};
 use crate::requests::{AgentReq, HeartBeatReq, MonitorReq};
 use axum::extract::{ConnectInfo, Path, State};
@@ -10,7 +9,7 @@ use helpers::logger::LoggerMode;
 use reqwest::StatusCode;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 use sysinfo::ProcessesToUpdate;
 use uuid::Uuid;
