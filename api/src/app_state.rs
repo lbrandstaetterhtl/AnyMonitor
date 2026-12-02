@@ -5,7 +5,6 @@ use axum::http::StatusCode;
 use helpers::config::Config;
 use helpers::logger::{Logger, LoggerMode};
 use std::collections::{HashMap, VecDeque};
-use std::fmt::format;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
