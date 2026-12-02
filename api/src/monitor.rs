@@ -508,6 +508,8 @@ impl Loop {
 
         let timeout = entry.timeout;
 
+        ticker.tick().await;
+
         loop {
             tokio::select! {
                 _ = ct.cancelled() => return Ok(()),
