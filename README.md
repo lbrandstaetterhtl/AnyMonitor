@@ -11,7 +11,7 @@ Gebaut mit [Axum](https://github.com/tokio-rs/axum) und [Tokio](https://tokio.rs
 - **Verlauf:** die letzten 100 Ergebnisse pro Monitor
 - **Agents:** Registrierung über Hostname und MAC-Adresse, eigenes Token pro Agent (gespeichert als SHA-256-Hash)
 - **Logging:** optional pro Monitor in eine eigene Log-Datei, dazu ein Runtime-Log des Servers
-- **Status:** Laufzeit, RAM, CPU und Anzahl laufender Loops des Servers
+- **Status:** Laufzeit, RAM, CPU, Anzahl laufender Loops des Servers, Anzahl regestrierter Agenten
 - **Absicherung:** API-Key für alle Admin-Endpoints
 - **Web-UI** unter `/ui` mit Monitorliste, Verlauf, Log-Ansicht, Agent-Registrierung und Fehler-Testsuite
 - **Graceful Shutdown:** Strg+C bzw. SIGTERM beendet alle Loops sauber
