@@ -25,6 +25,8 @@ pub enum Errors {
     NoAgentToken {ip: IpAddr, path: String},
     #[error("agent with id {id} not found")]
     AgentNotFound { id: Uuid },
+    #[error("agent with mac {mac} not found")]
+    AgentMacNotFound { mac: String },
 }
 
 impl Errors {
@@ -39,7 +41,8 @@ impl Errors {
             Errors::NotPaused {id: _} => StatusCode::CONFLICT,
             Errors::NoAgentToken {ip: _, path: _} => StatusCode::UNAUTHORIZED,
             Errors::InvalidAgentToken {ip: _, path: _} => StatusCode::UNAUTHORIZED,
-            Errors::AgentNotFound {id: _} => StatusCode::NOT_FOUND
+            Errors::AgentNotFound {id: _} => StatusCode::NOT_FOUND,
+            Errors::AgentMacNotFound {mac: _} => StatusCode::NOT_FOUND
         }
     }
 }

@@ -1,4 +1,5 @@
-﻿use crate::app_state::AppState;
+﻿use std::fmt::format;
+use crate::app_state::AppState;
 use crate::monitor::{Agent, Heartbeat, MonitorInfo, MonitorStrat};
 use crate::requests::{AgentReq, HeartBeatReq, MonitorReq};
 use axum::extract::{ConnectInfo, Path, State};
@@ -9,7 +10,7 @@ use helpers::logger::LoggerMode;
 use reqwest::StatusCode;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 use sysinfo::ProcessesToUpdate;
 use uuid::Uuid;
@@ -100,7 +101,6 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
 
     let logging = req.logging;
     let strat = req.strategy;
-    let target = req.target;
     let interval = req.interval_sec;
     let requester_ipv4 = match addr.ip() {
         IpAddr::V4(ip) => ip,
@@ -117,7 +117,7 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
         return Err(StatusCode::BAD_REQUEST)
     }
 
-    let id = state.start_monitor(target, requester_ipv4, interval, timeout, logging, strat)?;
+    let id = state.start_monitor(requester_ipv4, interval, timeout, logging, strat)?;
 
     state.logger.runtime_log(format!("monitor with id '{}' started successfully", id).as_str());
 
@@ -272,11 +272,16 @@ async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): Conn
     state.logger.runtime_log(format!("/agent/heartbeat was called from {}", addr.ip()).as_str());
 
     let entry = state.get_entry(id).log_and_return(&state.logger)?;
-
-    if IpAddr::V4(entry.ip) != addr.ip() {
-        state.logger.set_mode(LoggerMode::Warn);
-        state.logger.runtime_log(format!("ip from connect info is not the agent | connect info: {}, agent: {}", addr.ip(), entry.ip).as_str());
-        return Err(StatusCode::FORBIDDEN)
+    let given_mac = AppState::normalize_mac(req.mac.as_str());
+    match entry.strategy {
+        MonitorStrat::Heartbeat {mac} => {
+            if mac != given_mac {
+                state.logger.set_mode(LoggerMode::Warn);
+                state.logger.runtime_log(format!("mac is not equal to agent | requester: {}, agent: {}", given_mac, mac).as_str());
+                return Err(StatusCode::FORBIDDEN);
+            }
+        },
+        _ => {return Err(StatusCode::BAD_REQUEST)}
     }
 
     let agent_version = req.agent_version;
@@ -301,29 +306,18 @@ async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): Connec
     state.logger.runtime_log(format!("/agent/register was called from {}", addr.ip()).as_str());
 
     let hostname = req.hostname;
-    let monitor_req = req.monitor_req;
-
-    {
-        let agents = state.agents.lock().unwrap();
-
-        if agents.iter().any(|a| a.hostname == hostname) {
-            return Err(StatusCode::CONFLICT)
-        }
-
-        match monitor_req.strategy {
-            MonitorStrat::Heartbeat => {},
-            _ => return Err(StatusCode::BAD_REQUEST)
-        }
-    }
-
-    let monitor_result = monitor(State(state.clone()), headers, ConnectInfo(addr), Json(monitor_req)).await?;
 
     let mut agents = state.agents.lock().unwrap();
 
-    let token = AppState::hash_token(req.token.as_str());
-    let id = monitor_result.get("id").and_then(|v| v.as_str()).and_then(|s| Uuid::parse_str(s).ok()).ok_or(StatusCode::NOT_FOUND)?;
+    if agents.iter().any(|a| a.hostname == hostname || a.mac == req.mac) {
+        return Err(StatusCode::CONFLICT)
+    }
 
-    let agent = Agent {hostname, token, id, beat: None, last_beat: None};
+    let token = AppState::hash_token(req.token.as_str());
+    let id = Uuid::new_v4();
+
+    let mac = AppState::normalize_mac(req.mac.as_str());
+    let agent = Agent {hostname, token, id, beat: None, last_beat: None, mac};
 
     agents.push(agent);
     Ok(Json(json!({"message": "agent registered successfully", "id": id})))

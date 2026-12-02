@@ -10,6 +10,7 @@ use serde_json::json;
 use tokio::net::TcpStream;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
+use tokio::time::{Interval, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use helpers::logger::LoggerMode;
@@ -29,15 +30,16 @@ pub trait RecordResult {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum MonitorStrat {
-    Icmp,
-    Http { path: String, port: u16, https: bool},
-    Tcp { port: u16},
-    Heartbeat
+    Icmp {ip: Ipv4Addr},
+    Http { ip: Ipv4Addr, path: String, port: u16, https: bool},
+    Tcp { port: u16, ip: Ipv4Addr},
+    Heartbeat {mac: String}
 }
 
 #[derive(Clone)]
 pub struct Agent {
     pub hostname: String,
+    pub mac: String,
     pub token: [u8; 32],
     pub id: Uuid,
     pub beat: Option<Heartbeat>,
@@ -107,10 +109,10 @@ impl StratToLoop for MonitorStrat {
 
         async move {
             match strat {
-                MonitorStrat::Icmp => Loop::icmp_loop(id, state).await,
-                MonitorStrat::Http { path, port, https} => Loop::http_loop(id, state, path, port, https).await,
-                MonitorStrat::Tcp {port} => Loop::tcp_loop(id, state, port).await,
-                MonitorStrat::Heartbeat => Loop::heartbeat_loop(id, state).await,
+                MonitorStrat::Icmp {ip} => Loop::icmp_loop(&state, &id, ip).await,
+                MonitorStrat::Http {ip, path, port, https} => Loop::http_loop(&state, &id, ip, port, path, https).await,
+                MonitorStrat::Tcp {ip, port} => Loop::tcp_loop(&state, &id, ip, port).await,
+                MonitorStrat::Heartbeat {mac: _} => Loop::heartbeat_loop(&state, &id).await,
             }
         }
     }
@@ -174,7 +176,6 @@ impl RecordResult for HeartbeatResult {
 
 #[derive(Clone)]
 pub struct MonitorEntry {
-    pub ip: Ipv4Addr,
     pub ip_requester: Ipv4Addr,
     pub interval_sec: u64,
     pub history: VecDeque<CheckResult>,
@@ -191,8 +192,13 @@ impl MonitorEntry {
         self.paused = paused;
     }
 
-    pub fn extract(&self) -> (Ipv4Addr, u64, Duration) {
-        (self.ip, self.interval_sec, self.timeout)
+    pub fn get_ticker(&self) -> Option<Interval> {
+        let interval = self.interval_sec;
+
+        let mut ticker = tokio::time::interval(Duration::from_secs(interval));
+        ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
+
+        Some(ticker)
     }
 }
 
@@ -259,7 +265,6 @@ impl JsonString for HeartbeatResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MonitorInfo {
     pub id: Uuid,
-    pub ip: Ipv4Addr,
     pub ip_requester: Ipv4Addr,
     pub interval_sec: u64,
     pub strategy: MonitorStrat,
@@ -279,7 +284,6 @@ impl MonitorInfo {
     pub fn from_entry(id: Uuid, entry: &MonitorEntry) -> Self {
         Self {
             id,
-            ip: entry.ip,
             ip_requester: entry.ip_requester,
             interval_sec: entry.interval_sec,
             strategy: entry.strategy.clone(),
@@ -408,7 +412,7 @@ async fn full_http_check(ip: Ipv4Addr, port: u16, path: &str, https: bool, state
 }
 
 async fn check_heartbeat(id: Uuid, state: AppState, timeout: Duration, interval: u64, entry: MonitorEntry) -> HeartbeatResult {
-    let agent = match state.get_agent(id) {
+    let agent = match state.get_agent_with_id(id) {
         Ok(a) => a,
         Err(_) => {return HeartbeatResult {beat: None, alive: false}}
     };
@@ -429,58 +433,88 @@ pub struct Loop {
     pub handle: JoinHandle<Result<(), StatusCode>>
 }
 impl Loop {
-    pub async fn icmp_loop(id: Uuid, state: AppState) -> Result<(), StatusCode>{
-        let (ip, mut ticker, timeout, entry, ct) = state.extract_monitor_data(id).log_and_return(&state.logger)?;
+    pub async fn icmp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr) -> Result<(), StatusCode>{
+        let entry = state.get_entry(*id).log_and_return(&state.logger)?;
+        let mut ticker = match entry.get_ticker() {
+            Some(t) => t,
+            None => return Err(StatusCode::INTERNAL_SERVER_ERROR)
+        };
+        let ct = state.get_loop_ct(*id).log_and_return(&state.logger)?;
+
+        let timeout = entry.timeout;
 
         loop {
             tokio::select! {
                 _ = ct.cancelled() => return Ok(()),
                 _ = ticker.tick() => {
                     let result = full_icmp_check(ip, timeout, state.clone(), entry.clone()).await;
-                    result.record_result(state.clone(), id)
+                    result.record_result(state.clone(), *id)
                 }
             }
         }
     }
 
-    pub async fn tcp_loop(id: Uuid, state: AppState, port: u16) -> Result<(), StatusCode> {
-        let (ip, mut ticker, timeout, entry, ct) = state.extract_monitor_data(id).log_and_return(&state.logger)?;
+    pub async fn tcp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr, port: u16) -> Result<(), StatusCode> {
+        let entry = state.get_entry(*id).log_and_return(&state.logger)?;
+        let mut ticker = match entry.get_ticker() {
+            Some(t) => t,
+            None => return Err(StatusCode::INTERNAL_SERVER_ERROR)
+        };
+        let ct = state.get_loop_ct(*id).log_and_return(&state.logger)?;
+
+        let timeout = entry.timeout;
 
         loop {
             tokio::select! {
                 _ = ct.cancelled() => return Ok(()),
                 _ = ticker.tick() => {
                     let result = full_tcp_check(ip, port, state.clone(), entry.clone(), timeout).await;
-                    result.record_result(state.clone(), id)
+                    result.record_result(state.clone(), *id)
                 }
             }
         }
     }
 
-    pub async fn http_loop(id: Uuid, state: AppState, path: String, port: u16, https: bool) -> Result<(), StatusCode> {
-        let (ip, mut ticker, timeout, entry, ct) = state.extract_monitor_data(id).log_and_return(&state.logger)?;
+    pub async fn http_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr, port: u16, path: String, https: bool) -> Result<(), StatusCode> {
+        let entry = state.get_entry(*id).log_and_return(&state.logger)?;
+        let mut ticker = match entry.get_ticker() {
+            Some(t) => t,
+            None => return Err(StatusCode::INTERNAL_SERVER_ERROR)
+        };
+
+        let ct = state.get_loop_ct(*id).log_and_return(&state.logger)?;
+
+        let timeout = entry.timeout;
 
         loop {
             tokio::select! {
                 _ = ct.cancelled() => return Ok(()),
                 _ = ticker.tick() => {
                     let result = full_http_check(ip, port, path.as_str(), https, state.clone(), entry.clone(), timeout).await;
-                    result.record_result(state.clone(), id)
+                    result.record_result(state.clone(), *id)
                 }
             }
         }
     }
 
-    pub async fn heartbeat_loop(id: Uuid, state: AppState) -> Result<(), StatusCode> {
-        let (_, mut ticker, timeout, _, ct) = state.extract_monitor_data(id).log_and_return(&state.logger)?;
-        let entry = state.get_entry(id).log_and_return(&state.logger)?;
+    pub async fn heartbeat_loop(state: &AppState, id: &Uuid) -> Result<(), StatusCode> {
+        let entry = state.get_entry(*id).log_and_return(&state.logger)?;
+        let mut ticker = match entry.get_ticker() {
+            Some(t) => t,
+            None => return Err(StatusCode::INTERNAL_SERVER_ERROR)
+        };
+
+        let ct = state.get_loop_ct(*id).log_and_return(&state.logger)?;
+
+        let timeout = entry.timeout;
+
         loop {
             tokio::select! {
                 _ = ct.cancelled() => return Ok(()),
                 _ = ticker.tick() => {
-                    let result = check_heartbeat(id, state.clone(), timeout, entry.interval_sec, entry.clone()).await;
+                    let result = check_heartbeat(*id, state.clone(), timeout, entry.interval_sec, entry.clone()).await;
 
-                    result.record_result(state.clone(), id)
+                    result.record_result(state.clone(), *id)
                 }
             }
         }

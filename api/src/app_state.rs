@@ -7,6 +7,7 @@ use helpers::logger::{Logger, LoggerMode};
 use std::collections::{HashMap, VecDeque};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use chrono::Local;
@@ -30,8 +31,15 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn start_monitor(&self, target: Ipv4Addr, requester: Ipv4Addr, interval_sec: u64, timeout: Duration, logging: bool, strat: MonitorStrat) -> Result<Uuid, StatusCode> {
-        let id = Uuid::new_v4();
+    pub fn start_monitor(&self, requester: Ipv4Addr, interval_sec: u64, timeout: Duration, logging: bool, strat: MonitorStrat) -> Result<Uuid, StatusCode> {
+        let id = match strat.clone() {
+            MonitorStrat::Heartbeat { mac} => self.get_agent_with_mac(AppState::normalize_mac(mac.as_str())).log_and_return(&self.logger)?.id,
+            _ => Uuid::new_v4()
+        };
+
+        if self.get_entry(id).is_ok() {
+            return Err(StatusCode::CONFLICT)
+        }
 
         let (events, _) = broadcast::channel(16);
 
@@ -39,7 +47,6 @@ impl AppState {
         let log_file = format!("{}_loop-{}.log", now.format("%Y-%m-%d"), id);
         let mut map = self.monitor_entries.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let entry = MonitorEntry {
-            ip: target,
             ip_requester: requester,
             interval_sec,
             history: VecDeque::new(),
@@ -179,30 +186,26 @@ impl AppState {
         Ok(log_file)
     }
 
-    pub fn extract_monitor_data(&self, id: Uuid) -> Result<(Ipv4Addr, Interval, Duration, MonitorEntry, CancellationToken), Errors> {
-        let entry = self.get_entry(id)?.clone();
-        let (ip, interval, timeout) = entry.extract();
-
-        let ct = self.get_loop_ct(id)?;
-
-        let mut ticker = tokio::time::interval(Duration::from_secs(interval));
-        ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
-
-        Ok((ip, ticker, timeout, entry.clone(), ct))
-    }
-
     pub fn get_agent_token(&self, id: Uuid) -> Result<[u8; 32], Errors> {
-        let agent = self.get_agent(id)?.clone();
+        let agent = self.get_agent_with_id(id)?.clone();
         let token = agent.token.clone();
 
         Ok(token)
     }
 
-    pub fn get_agent(&self, id: Uuid) -> Result<Agent, Errors> {
+    pub fn get_agent_with_id(&self, id: Uuid) -> Result<Agent, Errors> {
         Ok(self.agents.lock().unwrap().iter().find(|a| a.id == id).ok_or(Errors::AgentNotFound { id })?.clone())
+    }
+
+    pub fn get_agent_with_mac(&self, mac: String) -> Result<Agent, Errors> {
+        Ok(self.agents.lock().unwrap().iter().find(|a| a.mac == mac).ok_or(Errors::AgentMacNotFound {mac})?.clone())
     }
 
     pub fn hash_token(token: &str) -> [u8; 32] {
         Sha256::digest(token.as_bytes()).into()
+    }
+
+    pub fn normalize_mac(mac: &str) -> String {
+        mac.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().to_lowercase()
     }
 }

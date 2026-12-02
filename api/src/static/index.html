@@ -80,12 +80,14 @@
 <section>
   <h2>Monitore <span class="muted">· aktualisiert alle 5 s</span></h2>
   <form id="startForm">
-    <input id="target" placeholder="Ziel-IP" value="127.0.0.1" required>
     <select id="strategy">
       <option value="icmp">ICMP</option>
       <option value="tcp">TCP</option>
       <option value="http">HTTP</option>
+      <option value="heartbeat">Heartbeat</option>
     </select>
+    <input id="target" placeholder="Ziel-IP" value="127.0.0.1">
+    <input id="mac" placeholder="MAC des Agents" hidden>
     <label id="portLabel" hidden>Port <input id="port" type="number" min="1" max="65535" value="80" style="width: 80px"></label>
     <label id="pathLabel" hidden>Pfad <input id="path" value="/" style="width: 120px"></label>
     <label id="httpsLabel" hidden><input id="https" type="checkbox"> HTTPS</label>
@@ -103,22 +105,26 @@
 </section>
 
 <section>
-  <h2>Agent registrieren <span class="muted">· Heartbeat-Monitor, zum Testen auch ohne Agent-Programm</span></h2>
+  <h2>Agent registrieren <span class="muted">· zum Testen auch ohne Agent-Programm</span></h2>
   <form id="agentForm">
     <input id="agentHost" placeholder="Hostname" required>
-    <input id="agentIp" placeholder="IP des Agents" value="127.0.0.1" required>
-    <label>alle <input id="agentInterval" type="number" min="5" value="10" style="width: 60px"> s</label>
-    <label>Toleranz <input id="agentTimeout" type="number" min="100" step="100" value="5000" style="width: 80px"> ms</label>
-    <label><input id="agentLogging" type="checkbox" checked> Logging</label>
+    <input id="agentMac" placeholder="MAC, z.B. aa:bb:cc:dd:ee:ff" required>
     <button>Registrieren</button>
   </form>
   <div id="agentResult" hidden>
     <p class="muted">
-      Inhalt für <code>agent.json</code>. Das Token wird nur jetzt angezeigt, der Server speichert nur den Hash.
+      Daten für den Agent. Das Token wird nur jetzt angezeigt, der Server speichert nur den Hash.
+      Heartbeats werden erst angenommen, wenn ein Heartbeat-Monitor für diese MAC läuft.
     </p>
     <pre id="agentJson"></pre>
-    <button id="btnBeat" class="secondary">Heartbeat von hier senden</button>
-    <span id="beatResult" class="muted"></span>
+    <form id="agentMonitorForm">
+      <label>alle <input id="agentInterval" type="number" min="5" value="10" style="width: 60px"> s</label>
+      <label>Toleranz <input id="agentTimeout" type="number" min="100" step="100" value="5000" style="width: 80px"> ms</label>
+      <label><input id="agentLogging" type="checkbox" checked> Logging</label>
+      <button>Heartbeat-Monitor starten</button>
+      <button type="button" id="btnBeat" class="secondary">Heartbeat von hier senden</button>
+      <span id="beatResult" class="muted"></span>
+    </form>
   </div>
 </section>
 
@@ -401,7 +407,7 @@
       const tr = tbody.insertRow();
       if (m.id === selectedId) tr.className = "selected";
 
-      cell(tr, m.ip);
+      cell(tr, targetName(m.strategy));
       cell(tr, strategyName(m.strategy));
       cell(tr, `${m.interval_sec} s`, "r");
       cell(tr, m.ip_requester ?? "–", "muted");
@@ -428,8 +434,14 @@
     }
   }
 
-  // "icmp" → "ICMP", {"tcp": {"port": 80}} → "TCP :80",
-  // {"http": {"path": "/", "port": 443, "https": true}} → "HTTPS :443 /"
+  // Ziel steckt jetzt in der Strategie: {"icmp": {"ip": …}}, {"heartbeat": {"mac": …}}
+  function targetName(strategy) {
+    const [, fields] = Object.entries(strategy ?? {})[0] ?? ["?", {}];
+    return fields?.ip ?? fields?.mac ?? "–";
+  }
+
+  // {"icmp": {"ip": …}} → "ICMP", {"tcp": {"port": 80, …}} → "TCP :80",
+  // {"http": {"path": "/", "port": 443, "https": true, …}} → "HTTPS :443 /"
   function strategyName(strategy) {
     if (typeof strategy === "string") return strategy.toUpperCase();
     const [name, fields] = Object.entries(strategy ?? {})[0] ?? ["?", {}];
@@ -442,9 +454,11 @@
 
   $("strategy").onchange = () => {
     const s = $("strategy").value;
-    $("portLabel").hidden = s === "icmp";
+    $("portLabel").hidden = s === "icmp" || s === "heartbeat";
     $("pathLabel").hidden = s !== "http";
     $("httpsLabel").hidden = s !== "http";
+    $("target").hidden = s === "heartbeat";
+    $("mac").hidden = s !== "heartbeat";
   };
 
   // Standard-Port mitwechseln, solange der Port noch auf dem Standard des anderen Schemas steht
@@ -455,16 +469,19 @@
   };
 
   // so wie serde MonitorStrat erwartet:
-  // "icmp" | {"tcp": {"port": 80}} | {"http": {"path": "/", "port": 80, "https": false}}
+  // {"icmp": {"ip"}} | {"tcp": {"ip", "port"}} | {"http": {"ip", "path", "port", "https"}} | {"heartbeat": {"mac"}}
   function strategyBody() {
+    const ip = $("target").value.trim();
     const port = Number($("port").value);
     switch ($("strategy").value) {
       case "tcp":
-        return { tcp: { port } };
+        return { tcp: { ip, port } };
       case "http":
-        return { http: { path: $("path").value.trim(), port, https: $("https").checked } };
+        return { http: { ip, path: $("path").value.trim(), port, https: $("https").checked } };
+      case "heartbeat":
+        return { heartbeat: { mac: $("mac").value.trim() } };
       default:
-        return "icmp";
+        return { icmp: { ip } };
     }
   }
 
@@ -472,7 +489,6 @@
     e.preventDefault();
     run(async () => {
       const res = await api("POST", "/monitor/start", {
-        target: $("target").value.trim(),
         strategy: strategyBody(),
         interval_sec: Number($("interval").value),
         timeout_ms: Number($("timeout").value),
@@ -485,46 +501,55 @@
 
   // ---------- Agent ----------
 
-  let lastAgent = null; // { id, token } des zuletzt hier registrierten Agents
+  let lastAgent = null; // { id, token, mac } des zuletzt hier registrierten Agents
 
+  // 1. Agent registrieren: {token, hostname, mac} → Agent-id
   $("agentForm").onsubmit = (e) => {
     e.preventDefault();
     run(async () => {
       const token = randomHex(16);
-      const interval = Number($("agentInterval").value);
+      const mac = $("agentMac").value.trim();
 
       const res = await api("POST", "/agent/register", {
         token,
         hostname: $("agentHost").value.trim(),
-        monitor_req: {
-          target: $("agentIp").value.trim(),
-          strategy: "heartbeat",
-          interval_sec: interval,
-          timeout_ms: Number($("agentTimeout").value),
-          logging: $("agentLogging").checked,
-        },
+        mac,
       });
 
-      lastAgent = { id: res.id, token };
+      lastAgent = { id: res.id, token, mac };
       $("agentJson").textContent = JSON.stringify(
-              { server_url: location.origin, monitor_id: res.id, token, interval_sec: interval },
+              { server_url: location.origin, id: res.id, token, mac },
               null,
               2,
       );
       $("beatResult").textContent = "";
       $("agentResult").hidden = false;
+    });
+  };
 
+  // 2. Heartbeat-Monitor für die MAC starten: Monitor-id = Agent-id
+  $("agentMonitorForm").onsubmit = (e) => {
+    e.preventDefault();
+    run(async () => {
+      if (!lastAgent) return;
+      const res = await api("POST", "/monitor/start", {
+        strategy: { heartbeat: { mac: lastAgent.mac } },
+        interval_sec: Number($("agentInterval").value),
+        timeout_ms: Number($("agentTimeout").value),
+        logging: $("agentLogging").checked,
+      });
       await refresh();
       select(res.id);
     });
   };
 
+  // 3. Heartbeat wie ein Agent schicken: {id, uptime, agent_version, mac} + x-agent-token
   $("btnBeat").onclick = async () => {
     if (!lastAgent) return;
     const res = await raw("POST", "/agent/heartbeat", {
       key: null,
       agentToken: lastAgent.token,
-      body: JSON.stringify({ id: lastAgent.id, uptime: 3600, agent_version: "ui" }),
+      body: JSON.stringify({ id: lastAgent.id, uptime: 3600, agent_version: "ui", mac: lastAgent.mac }),
     });
     $("beatResult").textContent = `${res.status} ${res.text}`;
     $("beatResult").className = res.status >= 200 && res.status < 300 ? "ok" : "bad";
@@ -557,7 +582,7 @@
     if (!id) return;
 
     const m = monitors.find((x) => x.id === id);
-    const title = m ? `${m.ip} · ${strategyName(m.strategy)} · alle ${m.interval_sec} s` : id;
+    const title = m ? `${targetName(m.strategy)} · ${strategyName(m.strategy)} · alle ${m.interval_sec} s` : id;
     $("historyTitle").textContent = title;
     $("logTitle").textContent = title;
     $("history").replaceChildren();
@@ -689,7 +714,7 @@
   }
 
   const startBody = (overrides) =>
-          JSON.stringify({ target: "127.0.0.1", strategy: "icmp", interval_sec: 5, timeout_ms: 2000, logging: true, ...overrides });
+          JSON.stringify({ strategy: { icmp: { ip: "127.0.0.1" } }, interval_sec: 5, timeout_ms: 2000, logging: true, ...overrides });
 
   // wie startBody, aber ohne das angegebene Feld
   const startBodyWithout = (field) => {
@@ -724,36 +749,41 @@
   }
 
   // ---- Agent-Helfer ----
+  // Der Server kann Agents nicht löschen, daher bekommt jeder Test-Agent einen zufälligen Hostnamen und eine zufällige MAC.
 
-  const registerBody = ({ token = randomHex(16), hostname = "test-" + randomHex(4), monitor = {} } = {}) =>
-          JSON.stringify({
-            token,
-            hostname,
-            monitor_req: { target: "127.0.0.1", strategy: "heartbeat", interval_sec: 5, timeout_ms: 2000, logging: true, ...monitor },
-          });
+  const randomMac = () => randomHex(6).match(/../g).join(":");
 
-  const beatBody = (id) => JSON.stringify({ id, uptime: 3600, agent_version: "ui-test" });
+  const registerBody = (overrides = {}) =>
+          JSON.stringify({ token: randomHex(16), hostname: "test-" + randomHex(4), mac: randomMac(), ...overrides });
 
-  const sendBeat = (id, agentToken) => raw("POST", "/agent/heartbeat", { key: null, agentToken, body: beatBody(id) });
+  const heartbeatStart = (mac) => startBody({ strategy: { heartbeat: { mac } } });
 
-  // Registrierung, die fehlschlagen sollte. Legt der Server trotzdem etwas an, wird der Monitor wieder gestoppt.
-  async function registerExpectFail(options) {
-    const res = await raw("POST", "/agent/register", options);
-    const id = parseJson(res.text)?.id;
-    if (id) await raw("DELETE", `/monitor/stop/${id}`);
-    return res;
-  }
+  const beatBody = (id, mac) => JSON.stringify({ id, uptime: 3600, agent_version: "ui-test", mac });
 
-  // Registriert einen Test-Agent mit zufälligem Hostnamen, führt die Schritte aus, stoppt den Monitor danach
-  async function withAgent(steps) {
+  const sendBeat = (id, agentToken, mac) => raw("POST", "/agent/heartbeat", { key: null, agentToken, body: beatBody(id, mac) });
+
+  // Registrierung, bei der nur der Statuscode zählt
+  const register = (options) => raw("POST", "/agent/register", options);
+
+  // Registriert einen Test-Agent. Mit monitor = true wird auch der Heartbeat-Monitor gestartet und danach gestoppt.
+  async function withAgent(steps, { monitor = true } = {}) {
     const token = randomHex(16);
     const hostname = "test-" + randomHex(4);
-    const reg = await raw("POST", "/agent/register", { body: registerBody({ token, hostname }) });
+    const mac = randomMac();
+
+    const reg = await register({ body: registerBody({ token, hostname, mac }) });
     const id = parseJson(reg.text)?.id;
     if (!id) return { status: reg.status, text: "Test-Agent konnte nicht registriert werden: " + reg.text };
 
+    if (!monitor) return steps({ id, token, hostname, mac });
+
+    const start = await raw("POST", "/monitor/start", { body: heartbeatStart(mac) });
+    if (parseJson(start.text)?.id == null) {
+      return { status: start.status, text: "Heartbeat-Monitor konnte nicht gestartet werden: " + start.text };
+    }
+
     try {
-      return await steps({ id, token, hostname });
+      return await steps({ id, token, hostname, mac });
     } finally {
       await raw("DELETE", `/monitor/stop/${id}`);
     }
@@ -779,71 +809,131 @@
     // ---- Request-Body ----
     { name: "Body ist kein JSON", expect: 400, run: () => raw("POST", "/monitor/start", { body: "kein json" }) },
     { name: "Falscher Content-Type", expect: 415, run: () => raw("POST", "/monitor/start", { body: startBody(), contentType: "text/plain" }) },
-    { name: "Pflichtfeld fehlt", expect: 422, run: () => raw("POST", "/monitor/start", { body: JSON.stringify({ target: "127.0.0.1" }) }) },
-    { name: "Ungültige IP", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ target: "999.1.1.1" }) }) },
-    { name: "Unbekannte Strategie", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ strategy: "foo" }) }) },
-    { name: "Intervall 0", expect: 400, run: () => raw("POST", "/monitor/start", { body: startBody({ interval_sec: 0 }) }) },
-    { name: "Intervall unter Minimum (4 s)", expect: 400, run: () => raw("POST", "/monitor/start", { body: startBody({ interval_sec: 4 }) }) },
+    { name: "Pflichtfeld fehlt", expect: 422, run: () => raw("POST", "/monitor/start", { body: JSON.stringify({ strategy: { icmp: { ip: "127.0.0.1" } } }) }) },
+    { name: "Unbekannte Strategie", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ strategy: { foo: {} } }) }) },
+    { name: "Strategie im alten Format (\"icmp\")", expect: 422, run: () => startExpectFail({ strategy: "icmp" }) },
+    { name: "ICMP ohne IP", expect: 422, run: () => startExpectFail({ strategy: { icmp: {} } }) },
+    { name: "Ungültige IP", expect: 422, run: () => startExpectFail({ strategy: { icmp: { ip: "999.1.1.1" } } }) },
+    { name: "Intervall 0", expect: 400, run: () => startExpectFail({ interval_sec: 0 }) },
+    { name: "Intervall unter Minimum (4 s)", expect: 400, run: () => startExpectFail({ interval_sec: 4 }) },
     { name: "Timeout fehlt", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBodyWithout("timeout_ms") }) },
     { name: "Timeout negativ", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ timeout_ms: -100 }) }) },
     { name: "Timeout als Text (\"2s\")", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ timeout_ms: "2s" }) }) },
-    { name: "Timeout 0", expect: 400, run: () => raw("POST", "/monitor/start", { body: startBody({ timeout_ms: 0 }) }) },
-    { name: "Timeout unter Minimum (99 ms)", expect: 400, run: () => raw("POST", "/monitor/start", { body: startBody({ timeout_ms: 99 }) }) },
+    { name: "Timeout 0", expect: 400, run: () => startExpectFail({ timeout_ms: 0 }) },
+    { name: "Timeout unter Minimum (99 ms)", expect: 400, run: () => startExpectFail({ timeout_ms: 99 }) },
     { name: "Logging fehlt", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBodyWithout("logging") }) },
     { name: "Logging als Text (\"ja\")", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ logging: "ja" }) }) },
-    { name: "TCP ohne Port", expect: 422, run: () => startExpectFail({ strategy: { tcp: {} } }) },
-    { name: "TCP-Port über 65535", expect: 422, run: () => startExpectFail({ strategy: { tcp: { port: 70000 } } }) },
-    { name: "TCP-Port als Text", expect: 422, run: () => startExpectFail({ strategy: { tcp: { port: "80" } } }) },
-    { name: "HTTP ohne Port", expect: 422, run: () => startExpectFail({ strategy: { http: { path: "/", https: false } } }) },
-    { name: "HTTP ohne Pfad", expect: 422, run: () => startExpectFail({ strategy: { http: { port: 80, https: false } } }) },
-    { name: "HTTP-Port als Text", expect: 422, run: () => startExpectFail({ strategy: { http: { path: "/", port: "80", https: false } } }) },
-    { name: "HTTP-Pfad ohne / (\"index\")", expect: 400, run: () => startExpectFail({ strategy: { http: { path: "index", port: 80, https: false } } }) },
-    { name: "Heartbeat über /monitor/start (nur über /agent/register)", expect: 400, run: () => startExpectFail({ strategy: "heartbeat" }) },
+    { name: "TCP ohne Port", expect: 422, run: () => startExpectFail({ strategy: { tcp: { ip: "127.0.0.1" } } }) },
+    { name: "TCP ohne IP", expect: 422, run: () => startExpectFail({ strategy: { tcp: { port: 80 } } }) },
+    { name: "TCP-Port über 65535", expect: 422, run: () => startExpectFail({ strategy: { tcp: { ip: "127.0.0.1", port: 70000 } } }) },
+    { name: "TCP-Port als Text", expect: 422, run: () => startExpectFail({ strategy: { tcp: { ip: "127.0.0.1", port: "80" } } }) },
+    { name: "HTTP ohne Port", expect: 422, run: () => startExpectFail({ strategy: { http: { ip: "127.0.0.1", path: "/", https: false } } }) },
+    { name: "HTTP ohne Pfad", expect: 422, run: () => startExpectFail({ strategy: { http: { ip: "127.0.0.1", port: 80, https: false } } }) },
+    { name: "HTTP-Port als Text", expect: 422, run: () => startExpectFail({ strategy: { http: { ip: "127.0.0.1", path: "/", port: "80", https: false } } }) },
+    { name: "HTTP-Pfad ohne / (\"index\")", expect: 400, run: () => startExpectFail({ strategy: { http: { ip: "127.0.0.1", path: "index", port: 80, https: false } } }) },
+    { name: "Heartbeat ohne MAC", expect: 422, run: () => startExpectFail({ strategy: { heartbeat: {} } }) },
+    { name: "Heartbeat-Monitor für unbekannte MAC", expect: 404, run: () => startExpectFail({ strategy: { heartbeat: { mac: randomMac() } } }) },
 
-    // ---- Agent ----
-    { name: "Agent registrieren ohne API-Key", expect: 401, run: () => registerExpectFail({ key: null, body: registerBody() }) },
-    { name: "Agent registrieren: Strategie icmp", expect: 400, run: () => registerExpectFail({ body: registerBody({ monitor: { strategy: "icmp" } }) }) },
+    // ---- Agent: Registrierung ----
+    { name: "Agent registrieren ohne API-Key", expect: 401, run: () => register({ key: null, body: registerBody() }) },
     {
       name: "Agent registrieren: Token fehlt",
       expect: 422,
       run: () => {
         const body = JSON.parse(registerBody());
         delete body.token;
-        return registerExpectFail({ body: JSON.stringify(body) });
+        return register({ body: JSON.stringify(body) });
       },
     },
-    { name: "Heartbeat ohne Token", expect: 401, run: () => sendBeat(UNKNOWN_ID, null) },
-    { name: "Heartbeat für unbekannte Agent-ID", expect: 404, run: () => sendBeat(UNKNOWN_ID, randomHex(16)) },
     {
-      name: "Test-Agent: Heartbeat mit richtigem Token",
-      expect: 200,
-      run: () => withAgent(({ id, token }) => sendBeat(id, token)),
-    },
-    {
-      name: "Test-Agent: Heartbeat mit falschem Token",
-      expect: 401,
-      run: () => withAgent(({ id }) => sendBeat(id, randomHex(16))),
+      name: "Agent registrieren: MAC fehlt",
+      expect: 422,
+      run: () => {
+        const body = JSON.parse(registerBody());
+        delete body.mac;
+        return register({ body: JSON.stringify(body) });
+      },
     },
     {
       name: "Test-Agent: gleicher Hostname nochmal",
       expect: 409,
-      run: () => withAgent(({ hostname }) => registerExpectFail({ body: registerBody({ hostname }) })),
+      run: () => withAgent(({ hostname }) => register({ body: registerBody({ hostname }) }), { monitor: false }),
     },
     {
-      name: "Test-Agent: Heartbeat landet im Verlauf",
-      expect: "heartbeat-Ergebnis",
-      pass: (res) => res.status === 200 && (parseJson(res.text)?.history ?? []).some((r) => unwrapResult(r).kind === "heartbeat"),
-      run: () => withAgent(async ({ id, token }) => {
-        await sendBeat(id, token);
+      name: "Test-Agent: gleiche MAC nochmal",
+      expect: 409,
+      run: () => withAgent(({ mac }) => register({ body: registerBody({ mac }) }), { monitor: false }),
+    },
+    {
+      name: "Test-Agent: Heartbeat-Monitor-ID = Agent-ID",
+      expect: "gleiche id",
+      pass: (res) => res.status === 200 && res.same === true,
+      run: () => withAgent(async ({ id, mac }) => {
+        const start = await raw("POST", "/monitor/start", { body: heartbeatStart(mac) });
+        const monitorId = parseJson(start.text)?.id;
+        if (monitorId) await raw("DELETE", `/monitor/stop/${monitorId}`);
+        return { ...start, same: monitorId === id };
+      }, { monitor: false }),
+    },
+    {
+      name: "Test-Agent: zweiter Heartbeat-Monitor für dieselbe MAC",
+      expect: 409,
+      run: () => withAgent(async ({ id, mac }) => {
+        const res = await raw("POST", "/monitor/start", { body: heartbeatStart(mac) });
+        // falls der Server ihn doch anlegt: zweimal stoppen, damit möglichst nichts übrig bleibt
+        if (res.status === 200) await raw("DELETE", `/monitor/stop/${id}`);
+        return res;
+      }),
+    },
+
+    // ---- Agent: Heartbeat ----
+    { name: "Heartbeat ohne Token", expect: 401, run: () => sendBeat(UNKNOWN_ID, null, randomMac()) },
+    { name: "Heartbeat für unbekannte Agent-ID", expect: 404, run: () => sendBeat(UNKNOWN_ID, randomHex(16), randomMac()) },
+    {
+      name: "Heartbeat: MAC fehlt im Body",
+      expect: 422,
+      run: () => withAgent(({ id, token }) =>
+              raw("POST", "/agent/heartbeat", { key: null, agentToken: token, body: JSON.stringify({ id, uptime: 1, agent_version: "x" }) })),
+    },
+    {
+      name: "Test-Agent: Heartbeat ohne gestarteten Monitor",
+      expect: 404,
+      run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac), { monitor: false }),
+    },
+    {
+      name: "Test-Agent: Heartbeat mit richtigem Token",
+      expect: 200,
+      run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac)),
+    },
+    {
+      name: "Test-Agent: Heartbeat mit falschem Token",
+      expect: 401,
+      run: () => withAgent(({ id, mac }) => sendBeat(id, randomHex(16), mac)),
+    },
+    {
+      name: "Test-Agent: Heartbeat mit falscher MAC",
+      expect: 403,
+      run: () => withAgent(({ id, token }) => sendBeat(id, token, randomMac())),
+    },
+    {
+      name: "Test-Agent: nach Heartbeat alive im Verlauf",
+      expect: "alive: true",
+      pass: (res) => {
+        const last = (parseJson(res.text)?.history ?? []).at(-1);
+        return res.status === 200 && unwrapResult(last).data?.alive === true;
+      },
+      run: () => withAgent(async ({ id, token, mac }) => {
+        await sendBeat(id, token, mac);
+        await sleep(5500); // nächster Tick des Heartbeat-Loops (Intervall 5 s)
         return raw("GET", `/monitor/history/${id}`);
       }),
     },
     {
       name: "Test-Agent: Heartbeat nach Stopp",
       expect: 404,
-      run: () => withAgent(async ({ id, token }) => {
+      run: () => withAgent(async ({ id, token, mac }) => {
         await raw("DELETE", `/monitor/stop/${id}`);
-        return sendBeat(id, token);
+        return sendBeat(id, token, mac);
       }),
     },
 
@@ -887,7 +977,7 @@
       run: () => withMonitor(async (id) => {
         await sleep(2500); // erster Tick sofort, Timeout 2000 ms
         return raw("GET", `/monitor/history/${id}`);
-      }, { strategy: { tcp: { port: 1 } } }),
+      }, { strategy: { tcp: { ip: "127.0.0.1", port: 1 } } }),
     },
 
     // ---- HTTP (mit Testmonitor) ----
@@ -901,7 +991,7 @@
       run: () => withMonitor(async (id) => {
         await sleep(2500); // erster Tick sofort, Timeout 2000 ms
         return raw("GET", `/monitor/history/${id}`);
-      }, { target: selfIp(), strategy: { http: { path: "/", port: selfPort(), https: false } } }),
+      }, { strategy: { http: { ip: selfIp(), path: "/", port: selfPort(), https: false } } }),
     },
 
     // ---- Logging (mit Testmonitor) ----
