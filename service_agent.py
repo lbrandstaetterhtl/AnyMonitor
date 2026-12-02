@@ -17,9 +17,19 @@ AGENT_CONFIG_FILE: str = "service_agent_config.json"
 
 MAX_ID_RETRIES: int = 3
 
+HEARTBEAT_INTERVAL: int = 10  # seconds
+HEARTBEAT_TIMEOUT_MS: int = 5000  
+
+
+
+def get_mac_address() -> str:
+    return str(uuid.getnode())
+
+MAC_ADDRESS: str = get_mac_address()
+
 def generate_token() -> str:
     uid: str = str(uuid.uuid4())
-    mac: str = uuid.getnode()
+    mac: str = MAC_ADDRESS
     token: str = f"{uid}{mac}"
     return token
 
@@ -33,35 +43,62 @@ def get_hostname() -> str:
 
 
 def load_config(file_path: str) -> dict:
-    with open(file_path, "r") as file:
-        config = json.load(file)
-    return config
+    try:
+        with open(file_path, "r") as file:
+                config = json.load(file)
+        return config
+    
+    except FileNotFoundError:
+        print(f"Config file not found: {file_path}")
+        return {}
+    except json.JSONDecodeError:
+        print(f"Invalid JSON in config file: {file_path}")
+        return {}
 
 
-
-
-def generate_default_config() -> dict:
-    ip_adress: str = get_local_ip()
-    hostname: str = get_hostname()
-    token: str = generate_token()
-
-    payload = {
-        "hostname": hostname,
-        "token": token,
-        "monitor_req": {
-            "target": ip_adress,
-            "strategy": "heartbeat",
-            "interval_sec": 10,
-            "timeout_ms": 5000,
-            "logging": True
-        }
+def heartbeat_start(host: str, port: int, api_key: str) -> bool:
+    heartbeat_start_url: str = f"{host}:{port}/monitor/start"
+    headers = {
+        "Content-Type": "application/json",
+        "x-api-key": api_key
     }
-    return payload
+    payload = {
+        "strategy" : { "heartbeat" : { "mac" : MAC_ADDRESS} },
+        "interval_sec" : HEARTBEAT_INTERVAL,
+        "timeout_ms" : HEARTBEAT_TIMEOUT_MS,
+        "logging" : True
+    }
+
+    start_request = urllib.request.Request(
+        heartbeat_start_url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method="POST"
+    )
+    try:
+        with urllib.request.urlopen(start_request) as response:
+            response_data_json = response.read().decode("utf-8")
+            response_data = json.loads(response_data_json)
+
+            print(f"Heartbeat start response: {response_data}")
+            return True
+
+    except json.JSONDecodeError as e:
+            print(f"JSON Decode Error: {e.msg}")
+            return (None, None)
+
+    
+    except urllib.error.HTTPError as e:
+        print(f"HTTP Error: {e.code} - {e.reason}")
+        return (None, None)
 
 
+    except urllib.error.URLError as e:
+        print(f"Server nicht erreichbar: {e.reason}")
+        return (None, None)
 
 
-def register(host: str, port: int, api_key: str) -> bool :
+def register(host: str, port: int, api_key: str) -> tuple[str, str] :
     register_url: str = f"{host}:{port}/agent/register"
 
     headers = {
@@ -69,7 +106,11 @@ def register(host: str, port: int, api_key: str) -> bool :
         "x-api-key": api_key
     }
 
-    payload = generate_default_config()
+    payload = {
+        "hostname" : get_hostname(),
+        "token" : generate_token(),
+        "mac" : MAC_ADDRESS,
+    }
 
     payload_json = json.dumps(payload)
 
@@ -86,27 +127,25 @@ def register(host: str, port: int, api_key: str) -> bool :
 
             id: uuid.UUID = response_data.get("id")
 
-        complete_config: dict = {
-            "id": str(id),
-            "register" : payload
-        }
+        token = payload.get("token", "")
 
-        with open(AGENT_CONFIG_FILE, "w") as file:
-            json.dump(complete_config, file, indent=4)
+        if not token:
+            print("Token not found in payload.")
+            return (None, None)
 
-        return True
+        return (str(id), token)
 
     except json.JSONDecodeError as e:
         print(f"JSON Decode Error: {e.msg}")
-        return False
+        return (None, None)
 
     except urllib.error.HTTPError as e:
         print(f"HTTP Error: {e.code} - {e.reason}")
-        return False
+        return (None, None)
 
     except urllib.error.URLError as e:
         print(f"Server nicht erreichbar: {e.reason}")
-        return False
+        return (None, None)
 
 
 
@@ -132,7 +171,9 @@ def get_uptime() -> int:
 
 
 
-def hearbeat(host: str, port: int, agent_token: str, interval: int, id: str) -> None:
+
+
+def hearbeat(host: str, port: int, agent_token: str, id: str, mac: str) -> None:
     heartbeat_url: str = f"{host}:{port}/agent/heartbeat"
 
     headers = {
@@ -140,13 +181,17 @@ def hearbeat(host: str, port: int, agent_token: str, interval: int, id: str) -> 
         "x-agent-token": agent_token
     }
 
+    payload = {
+                "id": id,
+                "mac": mac,
+                "uptime": get_uptime(),
+                "agent_version": "0.0.1"
+            }
+
+
     while True:
 
-        payload = {
-            "id": id,
-            "uptime": get_uptime(),
-            "agent_version": "0.0.1"
-        }
+        payload["uptime"] = get_uptime()
 
         payload_json = json.dumps(payload)
 
@@ -169,43 +214,52 @@ def hearbeat(host: str, port: int, agent_token: str, interval: int, id: str) -> 
         except urllib.error.URLError as e:
             print(f"Server nicht erreichbar: {e.reason}")
 
-
-
-
-        time.sleep(interval)
+        time.sleep(HEARTBEAT_INTERVAL)
 
 
 
 def main():
     trys: int = 0
     id: str | None = None
+
     while trys < MAX_ID_RETRIES:
-
         if not os.path.exists(AGENT_CONFIG_FILE):
-            if not register(HOST, PORT, API_KEY):
+            id, token = register(HOST, PORT, API_KEY)
+            if id is None or token is None:
                 print("Failed to register agent. Exiting.")
-                return
+                trys += 1
+                continue
 
-        AGENT_CONFIG = load_config(AGENT_CONFIG_FILE)
+            heartbeat_start(HOST, PORT, API_KEY)
+        
 
-        agent_token = AGENT_CONFIG.get("register", {}).get("token")
-        interval = AGENT_CONFIG.get("register", {}).get("monitor_req", {}).get("interval_sec", 10)
-
-        id = AGENT_CONFIG.get("id", None)
-        if id is not None:
+            with open(AGENT_CONFIG_FILE, "w") as file:
+                config = {
+                    "id" : id,
+                    "token" : token,
+                    "mac" : MAC_ADDRESS
+                }
+                json.dump(config, file, indent=4)
             break
+        else: break
 
-    if id is None:
-        print(f"Failed to retrieve agent ID after {MAX_ID_RETRIES} attempts. Exiting.")
+
+
+    agent_config: dict = load_config(AGENT_CONFIG_FILE)
+    if not agent_config:
+        print("Failed to load agent configuration. Exiting.")
         return
 
+    id: str = agent_config.get("id", "")
+    agent_token: str = agent_config.get("token", "")
+    mac: str = agent_config.get("mac", "")
 
     hearbeat(
         HOST,
         PORT,
         agent_token,
-        interval,
-        id
+        id,
+        mac
     )
 
 if __name__ == "__main__":
