@@ -4,7 +4,7 @@ use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 use axum::http::StatusCode;
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, Local, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::net::TcpStream;
@@ -43,12 +43,12 @@ pub struct Agent {
     pub token: [u8; 32],
     pub id: Uuid,
     pub beat: Option<Heartbeat>,
-    pub last_beat: Option<DateTime<Utc>>
+    pub last_beat: Option<DateTime<Local>>
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Heartbeat {
-    pub at: DateTime<Utc>,
+    pub at: DateTime<Local>,
     pub uptime_sec: Option<u64>,
     pub agent_version: Option<String>
 }
@@ -64,7 +64,7 @@ impl HeartbeatResult {
         let beat = agent.beat;
         let alive = if beat.is_some() {
             let last_beat = agent.last_beat.unwrap();
-            let now = Utc::now();
+            let now = Local::now();
 
             let since =  now - last_beat;
             let grace = chrono::Duration::from_std(Duration::from_secs(interval) + timeout).unwrap_or(TimeDelta::new(10, 0).unwrap());
@@ -204,7 +204,7 @@ impl MonitorEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PingResult {
-    pub at: DateTime<Utc>,
+    pub at: DateTime<Local>,
     pub sent: u32,
     pub received: u32,
     pub loss_percent: f32,
@@ -224,7 +224,7 @@ pub enum PortState {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TcpResult {
-    pub at: DateTime<Utc>,
+    pub at: DateTime<Local>,
     pub port: u16,
     pub state: PortState,
     pub connect_ms: Option<f64>,
@@ -330,7 +330,7 @@ pub async fn full_icmp_check(ip: Ipv4Addr, timeout: Duration, state: AppState, e
     };
 
     let result = PingResult {
-        at: Utc::now(),
+        at: Local::now(),
         sent: PING_PER_CHECK,
         received,
         loss_percent: (PING_PER_CHECK - received) as f32 / PING_PER_CHECK as f32 * 100.0,
@@ -339,8 +339,7 @@ pub async fn full_icmp_check(ip: Ipv4Addr, timeout: Duration, state: AppState, e
     };
 
     if entry.logging {
-        state.logger.set_mode(LoggerMode::Info);
-        state.logger.monitor_log(result.to_json_string().as_str(), &entry.log_file);
+        state.logger.monitor_log(result.to_json_string().as_str(), &entry.log_file, LoggerMode::Info);
     }
 
     result
@@ -364,15 +363,14 @@ async fn full_tcp_check(ip: Ipv4Addr, port: u16, state: AppState, entry: Monitor
     let connect_ms = matches!(port_state, PortState::Open).then(|| start.elapsed().as_secs_f64() * 1000.0);
 
     let result = TcpResult {
-        at: Utc::now(),
+        at: Local::now(),
         port,
         state: port_state,
         connect_ms
     };
 
     if entry.logging {
-        state.logger.set_mode(LoggerMode::Info);
-        state.logger.monitor_log(result.to_json_string().as_str(), &entry.log_file);
+        state.logger.monitor_log(result.to_json_string().as_str(), &entry.log_file, LoggerMode::Info);
     }
 
     result
@@ -404,8 +402,7 @@ async fn full_http_check(ip: Ipv4Addr, port: u16, path: &str, https: bool, state
     };
 
     if entry.logging {
-        state.logger.set_mode(LoggerMode::Info);
-        state.logger.monitor_log(result.to_json_string().as_str(), &entry.log_file);
+        state.logger.monitor_log(result.to_json_string().as_str(), &entry.log_file, LoggerMode::Info);
     }
 
     result
@@ -420,8 +417,7 @@ async fn check_heartbeat(id: Uuid, state: AppState, timeout: Duration, interval:
     let result = HeartbeatResult::from_agent(agent, timeout, interval);
 
     if entry.logging {
-        state.logger.set_mode(LoggerMode::Info);
-        state.logger.monitor_log(result.to_json_string().as_str(), &entry.log_file);
+        state.logger.monitor_log(result.to_json_string().as_str(), &entry.log_file, LoggerMode::Info);
     }
 
     result

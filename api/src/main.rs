@@ -21,7 +21,7 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::load().expect("Couldn't load config, server didn't start");
 
     let config_arc = Arc::new(config.clone());
-    let logger_arc = Arc::new(Logger::new(config.runtime_log_file, LoggerMode::Info, config.monitor_log_dir));
+    let logger_arc = Arc::new(Logger::new(config.runtime_log_file, config.monitor_log_dir));
     let monitor_entries: Arc<Mutex<HashMap<Uuid, MonitorEntry>>> = Arc::new(Mutex::new(HashMap::new()));
     let running_loops = Arc::new(Mutex::new(Vec::new()));
     let shutdown = CancellationToken::new();
@@ -38,8 +38,7 @@ async fn main() -> anyhow::Result<()> {
     };
 
     if config.api_key.is_empty() {
-        state.logger.set_mode(LoggerMode::Warn);
-        let _ = state.logger.runtime_log("api key is empty in config");
+        state.logger.runtime_log("api key is empty in config", LoggerMode::Warn);
     }
 
     let router = router::get_router()
@@ -48,13 +47,10 @@ async fn main() -> anyhow::Result<()> {
     let socket_addr = SocketAddr::new(IpAddr::V4(config.address), config.port);
     let listener = tokio::net::TcpListener::bind(socket_addr).await?;
     println!("Listening on: {}", socket_addr);
-    state.logger.set_mode(LoggerMode::Info);
-    let _ = state.logger.runtime_log("Server started successfully!");
+    state.logger.runtime_log("Server started successfully!", LoggerMode::Info);
     axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown_signal(state.clone())).await?;
 
-    state.logger.set_mode(LoggerMode::Info);
-    let _ = state.logger.runtime_log("Server is shut down!");
-    state.shutdown.cancel();
+    state.logger.runtime_log("Server is shut down!", LoggerMode::Info);
     
     Ok(())
 }
@@ -88,6 +84,6 @@ async fn shutdown_signal(state: AppState) {
         _ = terminate => {},
     }
 
-    let _ = state.logger.runtime_log(format!("shutdown signal received, stopping running loops | count: {}", state.running_loops.lock().unwrap().len()).as_str());
+    let _ = state.logger.runtime_log(format!("shutdown signal received, stopping running loops | count: {}", state.running_loops.lock().unwrap().len()).as_str(), LoggerMode::Info);
     state.shutdown.cancel();
 }

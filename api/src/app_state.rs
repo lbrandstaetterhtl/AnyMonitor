@@ -68,9 +68,8 @@ impl AppState {
 
         let info = MonitorInfo::from_entry(id, &entry);
         if entry.logging {
-            self.logger.set_mode(LoggerMode::Info);
-            self.logger.monitor_log(format!("monitor with id '{}' started successfully", id).as_str(), &entry.log_file);
-            self.logger.monitor_log(info.to_json_string().as_str(), &entry.log_file);
+            self.logger.monitor_log(format!("monitor with id '{}' started successfully", id).as_str(), &entry.log_file, LoggerMode::Info);
+            self.logger.monitor_log(info.to_json_string().as_str(), &entry.log_file, LoggerMode::Info);
         }
 
         Ok(id)
@@ -112,19 +111,16 @@ impl AppState {
         }
 
         if entry.logging {
-            self.logger.set_mode(LoggerMode::Info);
-            self.logger.monitor_log(format!("monitor with id {} was stopped and removed", id).as_str(), &entry.log_file);
+            self.logger.monitor_log(format!("monitor with id {} was stopped and removed", id).as_str(), &entry.log_file, LoggerMode::Info);
 
             match entry.strategy {
                 MonitorStrat::Heartbeat {mac} => {
                     let _ = match self.get_agent_with_mac(mac) {
                         Ok(_) => {
-                            self.logger.set_mode(LoggerMode::Info);
-                            self.logger.monitor_log("agent for this monitor is still available", &entry.log_file)
+                            self.logger.monitor_log("agent for this monitor is still available", &entry.log_file, LoggerMode::Info);
                         },
                         Err(_) => {
-                            self.logger.set_mode(LoggerMode::Info);
-                            self.logger.monitor_log("agent for this monitor is not available", &entry.log_file)
+                            self.logger.monitor_log("agent for this monitor is not available", &entry.log_file, LoggerMode::Info);
                         }
                     };
                 },
@@ -154,8 +150,7 @@ impl AppState {
         entry.set_paused(true);
 
         if entry.logging {
-            self.logger.set_mode(LoggerMode::Info);
-            self.logger.monitor_log(format!("monitor with id {} was paused", id).as_str(), &entry.log_file);
+            self.logger.monitor_log(format!("monitor with id {} was paused", id).as_str(), &entry.log_file, LoggerMode::Info);
         }
 
         Ok(())
@@ -176,8 +171,7 @@ impl AppState {
             entry.set_paused(false);
 
             if entry.logging {
-                self.logger.set_mode(LoggerMode::Info);
-                self.logger.monitor_log(format!("monitor with id {} was resumed", id).as_str(), &entry.log_file);
+                self.logger.monitor_log(format!("monitor with id {} was resumed", id).as_str(), &entry.log_file, LoggerMode::Info);
             }
         }
 
