@@ -117,7 +117,7 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
         return Err(StatusCode::BAD_REQUEST)
     }
 
-    let id = state.start_monitor(requester_ipv4, interval, timeout, logging, strat)?;
+    let id = state.start_monitor(requester_ipv4, interval, timeout, logging, strat).await?;
 
     state.logger.runtime_log(format!("monitor with id '{}' started successfully", id).as_str(), LoggerMode::Info);
 
@@ -194,7 +194,7 @@ async fn stop_monitor(State(state): State<AppState>, ConnectInfo(addr): ConnectI
 
     state.logger.runtime_log(format!("/monitor/stop/{} was called from {}", id, addr.ip()).as_str(), LoggerMode::Info);
 
-    match state.stop_monitor(id) {
+    match state.stop_monitor(id).await {
         Ok(_) => {
             state.logger.runtime_log(format!("monitor with id {} successfully stopped", id).as_str(), LoggerMode::Info);
             Ok(Json(json!({"message": "monitor successfully stopped"})))
@@ -225,7 +225,7 @@ async fn pause_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectInf
 
     state.logger.runtime_log(format!("/monitor/pause/{} was called from {}", id, addr.ip()).as_str(), LoggerMode::Info);
 
-    state.pause_monitor(id).log_and_return(&state.logger)?;
+    state.pause_monitor(id).await.log_and_return(&state.logger)?;
 
     Ok(Json(json!({"message": "loop paused successfully"})))
 }
@@ -235,7 +235,7 @@ async fn resume_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectIn
 
     state.logger.runtime_log(format!("/monitor/resume/{} was called from {}", id, addr.ip()).as_str(), LoggerMode::Info);
 
-    state.resume_monitor(id).log_and_return(&state.logger)?;
+    state.resume_monitor(id).await.log_and_return(&state.logger)?;
 
     Ok(Json(json!({"message": "resume successfully"})))
 }

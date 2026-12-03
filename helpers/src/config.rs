@@ -1,6 +1,6 @@
 ﻿use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::{env, fs};
 use std::net::Ipv4Addr;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -9,7 +9,8 @@ pub struct Config {
     pub monitor_log_dir: PathBuf,
     pub address: Ipv4Addr,
     pub port: u16,
-    pub api_key: String
+    pub api_key: String,
+    pub db_file: PathBuf
 }
 
 impl Config {
@@ -55,7 +56,8 @@ impl Config {
         let config_path = Self::system_config_path();
         let runtime_log_file = config_path.parent().unwrap().join("runtime.log");
         let monitor_log_dir = config_path.parent().unwrap().join("monitors");
+        let db_file = env::current_dir().unwrap().join("anymonitor.db");
 
-        Config {runtime_log_file, monitor_log_dir, address: Ipv4Addr::new(127, 0, 0, 1), port: 8000, api_key: String::from("")}
+        Config {runtime_log_file, monitor_log_dir, address: Ipv4Addr::new(127, 0, 0, 1), port: 8000, api_key: String::from(""), db_file}
     }
 }

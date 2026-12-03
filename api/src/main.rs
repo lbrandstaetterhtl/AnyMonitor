@@ -3,29 +3,43 @@ mod app_state;
 pub mod requests;
 pub mod errors;
 pub mod monitor;
+pub mod db;
 
 use crate::app_state::AppState;
 use helpers::logger::LoggerMode;
 use helpers::{config::Config, logger::Logger};
-use monitor::MonitorEntry;
-use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use sysinfo::System;
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
+use crate::db::Db;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let config = Config::load().expect("Couldn't load config, server didn't start");
+    let db = Db::open(&config.db_file).await.expect("Couldn't open db file, server didn't start");
 
     let config_arc = Arc::new(config.clone());
     let logger_arc = Arc::new(Logger::new(config.runtime_log_file, config.monitor_log_dir));
-    let monitor_entries: Arc<Mutex<HashMap<Uuid, MonitorEntry>>> = Arc::new(Mutex::new(HashMap::new()));
+    let monitors = match db.load_monitors().await {
+        Ok(m) => m,
+        Err(e) => {
+            logger_arc.runtime_log(e.to_string().as_str(), LoggerMode::Warn);
+            return Err(anyhow::Error::new(e))
+        }
+    };
+    let monitor_entries = Arc::new(Mutex::new(monitors));
     let running_loops = Arc::new(Mutex::new(Vec::new()));
     let shutdown = CancellationToken::new();
-    let agents = Arc::new(Mutex::new(Vec::new()));
+    let agents = match db.load_agents().await {
+        Ok(a) => a,
+        Err(e) => {
+            logger_arc.runtime_log(e.to_string().as_str(), LoggerMode::Warn);
+            return Err(anyhow::Error::new(e))
+        }
+    };
+    let agents_arc = Arc::new(Mutex::new(agents));
     let state = AppState {
         logger: logger_arc,
         config: config_arc,
@@ -34,7 +48,8 @@ async fn main() -> anyhow::Result<()> {
         monitor_entries,
         shutdown,
         running_loops,
-        agents
+        agents: agents_arc,
+        db
     };
 
     if config.api_key.is_empty() {
@@ -48,6 +63,9 @@ async fn main() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(socket_addr).await?;
     println!("Listening on: {}", socket_addr);
     state.logger.runtime_log("Server started successfully!", LoggerMode::Info);
+
+    state.restore_db_monitors();
+
     axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown_signal(state.clone())).await?;
 
     state.logger.runtime_log("Server is shut down!", LoggerMode::Info);
