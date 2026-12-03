@@ -63,15 +63,14 @@ impl AppState {
             logging
         };
 
+        self.db.insert_monitor(entry.clone(), id).await.log_and_return(&self.logger)?;
+
         {
             let mut map = self.monitor_entries.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             map.insert(id, entry.clone());
         }
 
-
-    self.spawn_loop(id).log_and_return(&self.logger)?;
-
-        self.db.insert_monitor(entry.clone(), id).await.log_and_return(&self.logger)?;
+        self.spawn_loop(id).log_and_return(&self.logger)?;
 
         let info = MonitorInfo::from_entry(id, &entry);
         if entry.logging {
@@ -126,7 +125,7 @@ impl AppState {
             self.logger.monitor_log(format!("monitor with id {} was stopped and removed", id).as_str(), &entry.log_file, LoggerMode::Info);
 
             match entry.strategy {
-                MonitorStrat::Heartbeat {mac} => {
+                MonitorStrat::Heartbeat { mac } => {
                     let _ = match self.get_agent_with_mac(mac) {
                         Ok(_) => {
                             self.logger.monitor_log("agent for this monitor is still available", &entry.log_file, LoggerMode::Info);
@@ -235,7 +234,7 @@ impl AppState {
 
     pub fn get_agent_with_mac(&self, mac: String) -> Result<Agent, Errors> {
         let mac = AppState::normalize_mac(mac.as_str());
-        Ok(self.agents.lock().unwrap().iter().find(|a| a.mac == mac).ok_or(Errors::AgentMacNotFound {mac})?.clone())
+        Ok(self.agents.lock().unwrap().iter().find(|a| a.mac == mac).ok_or(Errors::AgentMacNotFound { mac })?.clone())
     }
 
     pub fn hash_token(token: &str) -> [u8; 32] {
@@ -258,5 +257,29 @@ impl AppState {
         }
 
         self.logger.runtime_log(&format!("restored {} monitors from database", to_start.len()), LoggerMode::Info);
+    }
+
+    pub async fn register_agent(&self, hostname: String, mac: String, token: [u8; 32]) -> Result<Uuid, Errors> {
+        {
+            let agents = self.agents.lock().unwrap();
+
+            if agents.iter().any(|a| a.hostname == hostname) {
+                return Err(Errors::AgentAlreadyExistsHostname { hostname });
+            }
+            if agents.iter().any(|a| a.mac == mac) {
+                return Err(Errors::AgentAlreadyExistsMAC { mac });
+            }
+        }
+
+        let id = Uuid::new_v4();
+        let agent = Agent { hostname, token, id, beat: None, last_beat: None, mac };
+
+        self.db.insert_agent(agent.clone()).await?;
+
+        self.agents.lock().unwrap().push(agent);
+
+        self.logger.runtime_log(&format!("agent {id} registered"), LoggerMode::Info);
+
+        Ok(id)
     }
 }

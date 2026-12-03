@@ -119,7 +119,7 @@ impl Db {
     }
 
     pub async fn insert_agent(&self, agent: Agent) -> Result<(), Errors> {
-        let result = sqlx::query("INSERT INTO agnets (id, hostname, mac, token_hash) VALUES (?,?,?,?)")
+        let result = sqlx::query("INSERT INTO agents (id, hostname, mac, token_hash) VALUES (?,?,?,?)")
             .bind(agent.id.to_string())
             .bind(&agent.hostname)
             .bind(&agent.mac)
@@ -129,7 +129,7 @@ impl Db {
 
         match result {
             Ok(_) => Ok(()),
-            Err(e) => Err(Errors::DBInsertError {table: "agnets".to_string(), e: e.to_string()})
+            Err(e) => Err(Errors::DBInsertError {table: "agents".to_string(), e: e.to_string()})
         }
     }
 

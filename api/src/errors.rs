@@ -32,7 +32,11 @@ pub enum Errors {
     #[error("couldn't load row ({row}) in table ({table}) from db (Error: {e})")]
     DBLoadRowError {table: String, row: u16, e: String},
     #[error("couldn't insert in table ({table}) (Error: {e})")]
-    DBInsertError {table: String, e: String}
+    DBInsertError {table: String, e: String},
+    #[error("agent with hostname '{hostname}' already exists")]
+    AgentAlreadyExistsHostname {hostname: String},
+    #[error("agent with mac '{mac}' already exists")]
+    AgentAlreadyExistsMAC {mac: String}
 }
 
 impl Errors {
@@ -51,7 +55,9 @@ impl Errors {
             Errors::AgentMacNotFound {mac: _} => StatusCode::NOT_FOUND,
             Errors::DBLoadTableError {table: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
             Errors::DBLoadRowError {table: _, row: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
-            Errors::DBInsertError {table: _, e:_} => StatusCode::INTERNAL_SERVER_ERROR
+            Errors::DBInsertError {table: _, e:_} => StatusCode::INTERNAL_SERVER_ERROR,
+            Errors::AgentAlreadyExistsHostname {hostname: _} => StatusCode::CONFLICT,
+            Errors::AgentAlreadyExistsMAC {mac: _} => StatusCode::CONFLICT
         }
     }
 }

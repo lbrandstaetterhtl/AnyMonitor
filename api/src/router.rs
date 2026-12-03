@@ -1,5 +1,5 @@
 ﻿use crate::app_state::AppState;
-use crate::monitor::{Agent, Heartbeat, MonitorInfo, MonitorStrat};
+use crate::monitor::{ Heartbeat, MonitorInfo, MonitorStrat};
 use crate::requests::{AgentReq, HeartBeatReq, MonitorReq};
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{header, HeaderMap};
@@ -295,20 +295,12 @@ async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): Connec
 
     let hostname = req.hostname;
 
-    let mut agents = state.agents.lock().unwrap();
-
     let mac = AppState::normalize_mac(req.mac.as_str());
 
-    if agents.iter().any(|a| a.hostname == hostname || a.mac == mac) {
-        return Err(StatusCode::CONFLICT)
-    }
 
     let token = AppState::hash_token(req.token.as_str());
-    let id = Uuid::new_v4();
 
+    let id = state.register_agent(hostname, mac, token).await.log_and_return(&state.logger)?;
 
-    let agent = Agent {hostname, token, id, beat: None, last_beat: None, mac};
-
-    agents.push(agent);
     Ok(Json(json!({"message": "agent registered successfully", "id": id})))
 }
