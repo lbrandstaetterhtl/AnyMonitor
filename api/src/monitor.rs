@@ -88,7 +88,7 @@ pub enum CheckResult {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct HttpResult {
-    pub at: DateTime<Utc>,
+    pub at: DateTime<Local>,
     pub url: String,
     pub status: Option<u16>,
     pub response_ms: Option<f64>,
@@ -394,7 +394,7 @@ async fn full_http_check(ip: Ipv4Addr, port: u16, path: &str, https: bool, state
     let response_ms = status.map(|_| start.elapsed().as_secs_f64() * 1000.0);
 
     let result = HttpResult {
-        at: Utc::now(),
+        at: Local::now(),
         url,
         status,
         response_ms,
