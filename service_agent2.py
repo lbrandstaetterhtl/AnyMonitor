@@ -172,8 +172,7 @@ def send_request(url: str, payload: dict, headers: dict, method: str = "POST", l
         code = response.getcode()
     
 
-        if log_file is not None:
-            log(f"OK {code} | Server message : {response_data.get("message", "Unknown")}", log_file)
+        log(f"OK {code} | Server message : {response_data.get("message", "Unknown")}", log_file)
 
         return (code, response_data)
 

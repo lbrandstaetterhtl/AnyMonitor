@@ -185,7 +185,7 @@ impl AppState {
             }
         }
 
-        self.db.set_paused(id, false).await.db_log_and_return(&self.logger)?; 
+        self.db.set_paused(id, false).await.db_log_and_return(&self.logger)?;
 
         self.spawn_loop(id)?;
         Ok(())

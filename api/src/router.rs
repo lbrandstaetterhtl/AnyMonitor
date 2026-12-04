@@ -311,5 +311,8 @@ async fn delete_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectI
 
     state.delete_agent(id).await.runtime_log_and_return_status(&state.logger)?;
 
+
+    state.logger.runtime_log(format!("Successfully deleted agent with id {}", id).as_str(), LoggerMode::Info);
+
     Ok(Json(json!({"message": "successfully deleted agent"})))
 }
