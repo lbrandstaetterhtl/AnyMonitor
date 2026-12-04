@@ -26,7 +26,7 @@ impl Db {
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS agents (
                 id TEXT PRIMARY KEY,
-                hostname TEXT NOT NULL UNIQUE,
+                hostname TEXT NOT NULL,
                 mac TEXT NOT NULL UNIQUE,
                 token_hash BLOB NOT NULL
             )",
@@ -150,28 +150,34 @@ impl Db {
         }
     }
 
-    pub async fn delete_monitor(&self, id: Uuid) -> Result<(), sqlx::Error> {
-        sqlx::query("DELETE FROM monitors WHERE id = ?")
+    pub async fn delete_monitor(&self, id: Uuid) -> Result<(), Errors> {
+        match sqlx::query("DELETE FROM monitors WHERE id = ?")
             .bind(id.to_string())
             .execute(&self.pool)
-            .await?;
-        Ok(())
+            .await {
+            Ok(_) => Ok(()),
+            Err(e) => Err(Errors::DBDeleteError {table: "monitors".to_string(), e: e.to_string()})
+        }
     }
 
-    pub async fn set_paused(&self, id: Uuid, paused: bool) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE monitors SET paused = ? WHERE id = ?")
+    pub async fn set_paused(&self, id: Uuid, paused: bool) -> Result<(), Errors> {
+        match sqlx::query("UPDATE monitors SET paused = ? WHERE id = ?")
             .bind(paused)
             .bind(id.to_string())
             .execute(&self.pool)
-            .await?;
-        Ok(())
+            .await {
+            Ok(_) => Ok(()),
+            Err(e) => Err(Errors::DBInsertError {table: "monitors".to_string(), e: e.to_string()})
+        }
     }
 
-    pub async fn delete_agent(&self, id: Uuid) -> Result<(), sqlx::Error> {
-        sqlx::query("DELETE FROM agents WHERE id = ?")
+    pub async fn delete_agent(&self, id: Uuid) -> Result<(), Errors> {
+        match sqlx::query("DELETE FROM agents WHERE id = ?")
             .bind(id.to_string())
             .execute(&self.pool)
-            .await?;
-        Ok(())
+            .await {
+            Ok(_) => Ok(()),
+            Err(e) => Err(Errors::DBDeleteError {table: "agents".to_string(), e: e.to_string()})
+        }
     }
 }

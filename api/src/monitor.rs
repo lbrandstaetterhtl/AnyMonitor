@@ -421,12 +421,12 @@ pub struct Loop {
 }
 impl Loop {
     pub async fn icmp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr) -> Result<(), StatusCode>{
-        let entry = state.get_entry(*id).log_and_return(&state.logger)?;
+        let entry = state.get_entry(*id).runtime_log_and_return_status(&state.logger)?;
         let mut ticker = match entry.get_ticker() {
             Some(t) => t,
             None => return Err(StatusCode::INTERNAL_SERVER_ERROR)
         };
-        let ct = state.get_loop_ct(*id).log_and_return(&state.logger)?;
+        let ct = state.get_loop_ct(*id).runtime_log_and_return_status(&state.logger)?;
 
         let timeout = entry.timeout;
 
@@ -442,12 +442,12 @@ impl Loop {
     }
 
     pub async fn tcp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr, port: u16) -> Result<(), StatusCode> {
-        let entry = state.get_entry(*id).log_and_return(&state.logger)?;
+        let entry = state.get_entry(*id).runtime_log_and_return_status(&state.logger)?;
         let mut ticker = match entry.get_ticker() {
             Some(t) => t,
             None => return Err(StatusCode::INTERNAL_SERVER_ERROR)
         };
-        let ct = state.get_loop_ct(*id).log_and_return(&state.logger)?;
+        let ct = state.get_loop_ct(*id).runtime_log_and_return_status(&state.logger)?;
 
         let timeout = entry.timeout;
 
@@ -463,13 +463,13 @@ impl Loop {
     }
 
     pub async fn http_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr, port: u16, path: String, https: bool) -> Result<(), StatusCode> {
-        let entry = state.get_entry(*id).log_and_return(&state.logger)?;
+        let entry = state.get_entry(*id).runtime_log_and_return_status(&state.logger)?;
         let mut ticker = match entry.get_ticker() {
             Some(t) => t,
             None => return Err(StatusCode::INTERNAL_SERVER_ERROR)
         };
 
-        let ct = state.get_loop_ct(*id).log_and_return(&state.logger)?;
+        let ct = state.get_loop_ct(*id).runtime_log_and_return_status(&state.logger)?;
 
         let timeout = entry.timeout;
 
@@ -485,13 +485,13 @@ impl Loop {
     }
 
     pub async fn heartbeat_loop(state: &AppState, id: &Uuid) -> Result<(), StatusCode> {
-        let entry = state.get_entry(*id).log_and_return(&state.logger)?;
+        let entry = state.get_entry(*id).runtime_log_and_return_status(&state.logger)?;
         let mut ticker = match entry.get_ticker() {
             Some(t) => t,
             None => return Err(StatusCode::INTERNAL_SERVER_ERROR)
         };
 
-        let ct = state.get_loop_ct(*id).log_and_return(&state.logger)?;
+        let ct = state.get_loop_ct(*id).runtime_log_and_return_status(&state.logger)?;
 
         let timeout = entry.timeout;
 

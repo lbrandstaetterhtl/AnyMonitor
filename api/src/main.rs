@@ -21,7 +21,7 @@ async fn main() -> anyhow::Result<()> {
     let db = Db::open(&config.db_file).await.expect("Couldn't open db file, server didn't start");
 
     let config_arc = Arc::new(config.clone());
-    let logger_arc = Arc::new(Logger::new(config.runtime_log_file, config.monitor_log_dir));
+    let logger_arc = Arc::new(Logger::new(config.runtime_log_file, config.monitor_log_dir, config.db_log_file));
     let monitors = match db.load_monitors().await {
         Ok(m) => m,
         Err(e) => {

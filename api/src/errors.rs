@@ -33,8 +33,6 @@ pub enum Errors {
     DBLoadRowError {table: String, row: u16, e: String},
     #[error("couldn't insert in table ({table}) (Error: {e})")]
     DBInsertError {table: String, e: String},
-    #[error("agent with hostname '{hostname}' already exists")]
-    AgentAlreadyExistsHostname {hostname: String},
     #[error("agent with mac '{mac}' already exists")]
     AgentAlreadyExistsMAC {mac: String},
     #[error("couldn't delete from table ({table}) (Error: {e})")]
@@ -58,7 +56,6 @@ impl Errors {
             Errors::DBLoadTableError {table: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
             Errors::DBLoadRowError {table: _, row: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
             Errors::DBInsertError {table: _, e:_} => StatusCode::INTERNAL_SERVER_ERROR,
-            Errors::AgentAlreadyExistsHostname {hostname: _} => StatusCode::CONFLICT,
             Errors::AgentAlreadyExistsMAC {mac: _} => StatusCode::CONFLICT,
             Errors::DBDeleteError {table: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR
         }
@@ -68,14 +65,23 @@ impl Errors {
 use helpers::logger::{Logger, LoggerMode};
 
 pub trait LogAndReturn<T> {
-    fn log_and_return(self, logger: &Logger) -> Result<T, StatusCode>;
+    fn runtime_log_and_return_status(self, logger: &Logger) -> Result<T, StatusCode>;
+
+    fn db_log_and_return(self, logger: &Logger) -> Result<T, Errors>;
 }
 
 impl<T> LogAndReturn<T> for Result<T, Errors> {
-    fn log_and_return(self, logger: &Logger) -> Result<T, StatusCode> {
+    fn runtime_log_and_return_status(self, logger: &Logger) -> Result<T, StatusCode> {
         self.map_err(|e| {
             logger.runtime_log(&e.to_string(), LoggerMode::Warn);
             e.to_status_code()
+        })
+    }
+
+    fn db_log_and_return(self, logger: &Logger) -> Result<T, Errors> {
+        self.map_err(|e| {
+            logger.db_log(&e.to_string(), LoggerMode::Warn);
+            e
         })
     }
 }

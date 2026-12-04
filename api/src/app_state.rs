@@ -37,7 +37,7 @@ impl AppState {
         };
 
         let id = match &strat {
-            MonitorStrat::Heartbeat { mac } => self.get_agent_with_mac(mac.clone()).log_and_return(&self.logger)?.id,
+            MonitorStrat::Heartbeat { mac } => self.get_agent_with_mac(mac.clone()).runtime_log_and_return_status(&self.logger)?.id,
             _ => Uuid::new_v4(),
         };
 
@@ -59,14 +59,14 @@ impl AppState {
             logging
         };
 
-        self.db.insert_monitor(entry.clone(), id).await.log_and_return(&self.logger)?;
+        self.db.insert_monitor(entry.clone(), id).await.db_log_and_return(&self.logger).map_err(|e| e.to_status_code())?;
 
         {
             let mut map = self.monitor_entries.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             map.insert(id, entry.clone());
         }
 
-        self.spawn_loop(id).log_and_return(&self.logger)?;
+        self.spawn_loop(id).runtime_log_and_return_status(&self.logger)?;
 
         let info = MonitorInfo::from_entry(id, &entry);
         if entry.logging {
@@ -157,9 +157,7 @@ impl AppState {
             entry.clone()
         };
 
-        if let Err(e) = self.db.set_paused(id, true).await {
-            self.logger.runtime_log(&format!("db: pause monitor {id} failed: {e}"), LoggerMode::Error);
-        }
+        self.db.set_paused(id, true).await.db_log_and_return(&self.logger)?;
 
         if entry.logging {
             self.logger.monitor_log(format!("monitor with id {} was paused", id).as_str(), &entry.log_file, LoggerMode::Info);
@@ -247,7 +245,7 @@ impl AppState {
             .collect();
 
         for id in &to_start {
-            let _ = self.spawn_loop(*id).log_and_return(&self.logger);
+            let _ = self.spawn_loop(*id).runtime_log_and_return_status(&self.logger);
         }
 
         self.logger.runtime_log(&format!("restored {} monitors from database", to_start.len()), LoggerMode::Info);
@@ -256,10 +254,7 @@ impl AppState {
     pub async fn register_agent(&self, hostname: String, mac: String, token: [u8; 32]) -> Result<Uuid, Errors> {
         {
             let agents = self.agents.lock().unwrap();
-
-            if agents.iter().any(|a| a.hostname == hostname) {
-                return Err(Errors::AgentAlreadyExistsHostname { hostname });
-            }
+            
             if agents.iter().any(|a| a.mac == mac) {
                 return Err(Errors::AgentAlreadyExistsMAC { mac });
             }
@@ -268,7 +263,7 @@ impl AppState {
         let id = Uuid::new_v4();
         let agent = Agent { hostname, token, id, beat: None, last_beat: None, mac };
 
-        self.db.insert_agent(agent.clone()).await?;
+        self.db.insert_agent(agent.clone()).await.db_log_and_return(&self.logger)?;
 
         self.agents.lock().unwrap().push(agent);
 
@@ -278,6 +273,8 @@ impl AppState {
     }
 
     pub async fn delete_agent(&self, id: Uuid) -> Result<(), Errors> {
+        self.db.delete_agent(id).await.db_log_and_return(&self.logger)?;
+        
         {
             let mut agents = self.agents.lock().unwrap();
             if let Some(index) = agents.iter().position(|a| a.id == id) {
@@ -287,8 +284,6 @@ impl AppState {
                 return Err(Errors::AgentNotFound {id})
             }
         }
-
-        self.db.delete_agent(id).await.map_err(|e| Errors::DBDeleteError {table: "agents".to_string(), e: e.to_string()})?;
 
         match self.stop_monitor(id).await {
             Ok(_) => Ok(()),

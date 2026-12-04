@@ -115,6 +115,7 @@
     <p class="muted">
       Daten für den Agent. Das Token wird nur jetzt angezeigt, der Server speichert nur den Hash.
       Heartbeats werden erst angenommen, wenn ein Heartbeat-Monitor für diese MAC läuft.
+      Heartbeat und Löschen brauchen den Agent-Token und den API-Key.
     </p>
     <pre id="agentJson"></pre>
     <form id="agentMonitorForm">
@@ -123,6 +124,7 @@
       <label><input id="agentLogging" type="checkbox" checked> Logging</label>
       <button>Heartbeat-Monitor starten</button>
       <button type="button" id="btnBeat" class="secondary">Heartbeat von hier senden</button>
+      <button type="button" id="btnDeleteAgent" class="danger">Agent löschen</button>
       <span id="beatResult" class="muted"></span>
     </form>
   </div>
@@ -368,8 +370,10 @@
     const h = Math.floor(s.uptime_sec / 3600);
     const m = Math.floor((s.uptime_sec % 3600) / 60);
     const loops = s.running_loops != null ? ` · Loops ${s.running_loops}` : "";
+    const entries = s.monitor_entries != null ? ` · Monitore ${s.monitor_entries}` : "";
+    const agents = s.registered_agents != null ? ` · Agents ${s.registered_agents}` : "";
     $("status").textContent =
-            `Uptime ${h}h ${m}m ${s.uptime_sec % 60}s · RAM ${p.memory_mb ?? "–"} MB · CPU ${p.cpu_usage_percent?.toFixed(1) ?? "–"} %${loops}`;
+            `Uptime ${h}h ${m}m ${s.uptime_sec % 60}s · RAM ${p.memory_mb ?? "–"} MB · CPU ${p.cpu_usage_percent?.toFixed(1) ?? "–"} %${loops}${entries}${agents}`;
   });
 
   // ---------- Monitore ----------
@@ -543,16 +547,32 @@
     });
   };
 
-  // 3. Heartbeat wie ein Agent schicken: {id, uptime, agent_version, mac} + x-agent-token
+  // 3. Heartbeat wie ein Agent schicken: {id, uptime, agent_version, mac} + x-agent-token + x-api-key
   $("btnBeat").onclick = async () => {
     if (!lastAgent) return;
     const res = await raw("POST", "/agent/heartbeat", {
-      key: null,
       agentToken: lastAgent.token,
       body: JSON.stringify({ id: lastAgent.id, uptime: 3600, agent_version: "ui", mac: lastAgent.mac }),
     });
     $("beatResult").textContent = `${res.status} ${res.text}`;
     $("beatResult").className = res.status >= 200 && res.status < 300 ? "ok" : "bad";
+    run(refresh);
+  };
+
+  // 4. Agent löschen: DELETE /agent/delete/{id} mit x-agent-token + x-api-key
+  //    Der Server stoppt dabei auch den Heartbeat-Monitor des Agents.
+  $("btnDeleteAgent").onclick = async () => {
+    if (!lastAgent) return;
+    if (!confirm(`Agent ${lastAgent.id} löschen?`)) return;
+    const res = await deleteAgent(lastAgent.id, lastAgent.token);
+    $("beatResult").textContent = `${res.status} ${res.text}`;
+    $("beatResult").className = res.status >= 200 && res.status < 300 ? "ok" : "bad";
+    if (res.status >= 200 && res.status < 300) {
+      if (selectedId === lastAgent.id) select(null);
+      lastAgent = null;
+      $("agentJson").textContent = "";
+      $("agentResult").hidden = true;
+    }
     run(refresh);
   };
 
@@ -749,7 +769,8 @@
   }
 
   // ---- Agent-Helfer ----
-  // Der Server kann Agents nicht löschen, daher bekommt jeder Test-Agent einen zufälligen Hostnamen und eine zufällige MAC.
+  // Jeder Test-Agent bekommt einen zufälligen Hostnamen und eine zufällige MAC und wird am Ende wieder gelöscht,
+  // damit keine Testdaten in der Datenbank liegen bleiben.
 
   const randomMac = () => randomHex(6).match(/../g).join(":");
 
@@ -760,12 +781,17 @@
 
   const beatBody = (id, mac) => JSON.stringify({ id, uptime: 3600, agent_version: "ui-test", mac });
 
-  const sendBeat = (id, agentToken, mac) => raw("POST", "/agent/heartbeat", { key: null, agentToken, body: beatBody(id, mac) });
+  // Heartbeat mit Agent-Token und API-Key (wie der Server es seit c81fcac verlangt)
+  const sendBeat = (id, agentToken, mac) => raw("POST", "/agent/heartbeat", { agentToken, body: beatBody(id, mac) });
+
+  // Agent löschen mit Agent-Token und API-Key; Antwort {"message": ...}
+  const deleteAgent = (id, agentToken) => raw("DELETE", `/agent/delete/${id}`, { agentToken });
 
   // Registrierung, bei der nur der Statuscode zählt
   const register = (options) => raw("POST", "/agent/register", options);
 
-  // Registriert einen Test-Agent. Mit monitor = true wird auch der Heartbeat-Monitor gestartet und danach gestoppt.
+  // Registriert einen Test-Agent. Mit monitor = true wird auch der Heartbeat-Monitor gestartet.
+  // Am Ende werden Monitor und Agent wieder entfernt (404, falls der Test sie schon gelöscht hat, ist egal).
   async function withAgent(steps, { monitor = true } = {}) {
     const token = randomHex(16);
     const hostname = "test-" + randomHex(4);
@@ -775,17 +801,17 @@
     const id = parseJson(reg.text)?.id;
     if (!id) return { status: reg.status, text: "Test-Agent konnte nicht registriert werden: " + reg.text };
 
-    if (!monitor) return steps({ id, token, hostname, mac });
-
-    const start = await raw("POST", "/monitor/start", { body: heartbeatStart(mac) });
-    if (parseJson(start.text)?.id == null) {
-      return { status: start.status, text: "Heartbeat-Monitor konnte nicht gestartet werden: " + start.text };
-    }
-
     try {
+      if (monitor) {
+        const start = await raw("POST", "/monitor/start", { body: heartbeatStart(mac) });
+        if (parseJson(start.text)?.id == null) {
+          return { status: start.status, text: "Heartbeat-Monitor konnte nicht gestartet werden: " + start.text };
+        }
+      }
       return await steps({ id, token, hostname, mac });
     } finally {
-      await raw("DELETE", `/monitor/stop/${id}`);
+      if (monitor) await raw("DELETE", `/monitor/stop/${id}`);
+      await deleteAgent(id, token);
     }
   }
 
@@ -893,7 +919,7 @@
       name: "Heartbeat: MAC fehlt im Body",
       expect: 422,
       run: () => withAgent(({ id, token }) =>
-              raw("POST", "/agent/heartbeat", { key: null, agentToken: token, body: JSON.stringify({ id, uptime: 1, agent_version: "x" }) })),
+              raw("POST", "/agent/heartbeat", { agentToken: token, body: JSON.stringify({ id, uptime: 1, agent_version: "x" }) })),
     },
     {
       name: "Test-Agent: Heartbeat ohne gestarteten Monitor",
@@ -935,6 +961,69 @@
         await raw("DELETE", `/monitor/stop/${id}`);
         return sendBeat(id, token, mac);
       }),
+    },
+
+    {
+      name: "Test-Agent: Heartbeat ohne API-Key",
+      expect: 401,
+      run: () => withAgent(({ id, token, mac }) =>
+              raw("POST", "/agent/heartbeat", { key: null, agentToken: token, body: beatBody(id, mac) })),
+    },
+
+    // ---- Agent: Löschen ----
+    {
+      name: "Test-Agent: löschen",
+      expect: 200,
+      run: () => withAgent(({ id, token }) => deleteAgent(id, token), { monitor: false }),
+    },
+    {
+      name: "Test-Agent: löschen mit falschem Token",
+      expect: 401,
+      run: () => withAgent(({ id }) => deleteAgent(id, randomHex(16)), { monitor: false }),
+    },
+    {
+      name: "Test-Agent: löschen ohne API-Key",
+      expect: 401,
+      run: () => withAgent(({ id, token }) =>
+              raw("DELETE", `/agent/delete/${id}`, { key: null, agentToken: token }), { monitor: false }),
+    },
+    { name: "Unbekannten Agent löschen", expect: 404, run: () => deleteAgent(UNKNOWN_ID, randomHex(16)) },
+    { name: "Agent löschen: ID ist keine UUID", expect: 400, run: () => deleteAgent("abc", randomHex(16)) },
+    {
+      name: "Test-Agent: zweimal löschen",
+      expect: 404,
+      run: () => withAgent(async ({ id, token }) => {
+        await deleteAgent(id, token);
+        return deleteAgent(id, token);
+      }, { monitor: false }),
+    },
+    {
+      name: "Test-Agent: Löschen stoppt Heartbeat-Monitor",
+      expect: 404,
+      run: () => withAgent(async ({ id, token }) => {
+        await deleteAgent(id, token);
+        return raw("GET", `/monitor/info/${id}`);
+      }),
+    },
+    {
+      name: "Test-Agent: Heartbeat nach Löschen",
+      expect: 404,
+      run: () => withAgent(async ({ id, token, mac }) => {
+        await deleteAgent(id, token);
+        return sendBeat(id, token, mac);
+      }),
+    },
+    {
+      name: "Test-Agent: nach Löschen gleiche MAC neu registrieren",
+      expect: 200,
+      run: () => withAgent(async ({ id, token, hostname, mac }) => {
+        await deleteAgent(id, token);
+        const newToken = randomHex(16);
+        const res = await register({ body: registerBody({ token: newToken, hostname, mac }) });
+        const newId = parseJson(res.text)?.id;
+        if (newId) await deleteAgent(newId, newToken);
+        return res;
+      }, { monitor: false }),
     },
 
     // ---- Pause / Fortsetzen (mit Testmonitor) ----

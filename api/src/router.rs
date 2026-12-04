@@ -41,7 +41,7 @@ pub fn get_router() -> Router<AppState> {
     let agent_routes = Router::new()
         .route("/heartbeat", post(record_heartbeat))
         .route("/register", post(register_agent))
-        .route("/delte", delete(delete_agent));
+        .route("/delete/{id}", delete(delete_agent));
 
     Router::new()
         .route("/", get(root))
@@ -52,7 +52,7 @@ pub fn get_router() -> Router<AppState> {
 }
 
 async fn status(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Result<Json<Value>, StatusCode> {
-    require_key(headers, state.clone(), addr, "/status".to_string()).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, "/status".to_string()).runtime_log_and_return_status(&state.logger)?;
 
     let uptime_sec = state.started_at.elapsed().as_secs();
     state.logger.runtime_log(format!("/status was called from {}", addr.ip()).as_str(), LoggerMode::Info);
@@ -96,7 +96,7 @@ async fn status(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(a
 }
 
 async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, Json(req): Json<MonitorReq>) -> Result<Json<Value>, StatusCode> {
-    require_key(headers, state.clone(), addr, "/monitor/start".to_string()).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, "/monitor/start".to_string()).runtime_log_and_return_status(&state.logger)?;
 
     state.logger.runtime_log(format!("/monitor/start was called from {}", addr.ip()).as_str(), LoggerMode::Info);
 
@@ -126,21 +126,21 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
 }
 
 async fn get_entry_history(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode> {
-    require_key(headers, state.clone(), addr, format!("monitor/history/{}", id)).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("monitor/history/{}", id)).runtime_log_and_return_status(&state.logger)?;
 
     state.logger.runtime_log(format!("/monitor/history/{} was called from {}", id, addr.ip()).as_str(), LoggerMode::Info);
 
-    let entry = state.get_entry(id).log_and_return(&state.logger)?;
+    let entry = state.get_entry(id).runtime_log_and_return_status(&state.logger)?;
 
     Ok(Json(json!({"history": entry.history})))
 }
 
 async fn get_entry_info(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode>{
-    require_key(headers, state.clone(), addr, format!("/monitor/info/{}", id)).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/monitor/info/{}", id)).runtime_log_and_return_status(&state.logger)?;
 
     state.logger.runtime_log(format!("/monitor/info/{} was called from {}", id, addr.ip()).as_str(), LoggerMode::Info);
 
-    let entry = state.get_entry(id).log_and_return(&state.logger)?;
+    let entry = state.get_entry(id).runtime_log_and_return_status(&state.logger)?;
 
     let info = MonitorInfo::from_entry(id, &entry);
 
@@ -191,7 +191,7 @@ async fn ui(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<Socket
 }
 
 async fn stop_monitor(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode> {
-    require_key(headers, state.clone(), addr, format!("/monitor/{}", id)).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/monitor/{}", id)).runtime_log_and_return_status(&state.logger)?;
 
     state.logger.runtime_log(format!("/monitor/stop/{} was called from {}", id, addr.ip()).as_str(), LoggerMode::Info);
 
@@ -205,7 +205,7 @@ async fn stop_monitor(State(state): State<AppState>, ConnectInfo(addr): ConnectI
 }
 
 async fn get_all_entries(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
-    require_key(headers, state.clone(), addr, "/monitor/info/all".to_string()).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, "/monitor/info/all".to_string()).runtime_log_and_return_status(&state.logger)?;
 
     state.logger.runtime_log(format!("/monitor/info/all was called from {}", addr.ip()).as_str(), LoggerMode::Info);
 
@@ -222,31 +222,31 @@ async fn get_all_entries(State(state): State<AppState>, ConnectInfo(addr): Conne
 }
 
 async fn pause_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode> {
-    require_key(headers, state.clone(), addr, format!("/monitor/pause/{}", id)).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/monitor/pause/{}", id)).runtime_log_and_return_status(&state.logger)?;
 
     state.logger.runtime_log(format!("/monitor/pause/{} was called from {}", id, addr.ip()).as_str(), LoggerMode::Info);
 
-    state.pause_monitor(id).await.log_and_return(&state.logger)?;
+    state.pause_monitor(id).await.runtime_log_and_return_status(&state.logger)?;
 
     Ok(Json(json!({"message": "loop paused successfully"})))
 }
 
 async fn resume_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode> {
-    require_key(headers, state.clone(), addr, format!("/monitor/resume/{}", id)).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/monitor/resume/{}", id)).runtime_log_and_return_status(&state.logger)?;
 
     state.logger.runtime_log(format!("/monitor/resume/{} was called from {}", id, addr.ip()).as_str(), LoggerMode::Info);
 
-    state.resume_monitor(id).await.log_and_return(&state.logger)?;
+    state.resume_monitor(id).await.runtime_log_and_return_status(&state.logger)?;
 
     Ok(Json(json!({"message": "resume successfully"})))
 }
 
 async fn get_entry_log_file(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<impl IntoResponse, StatusCode> {
-    require_key(headers, state.clone(), addr, format!("/monitor/log/{}", id)).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/monitor/log/{}", id)).runtime_log_and_return_status(&state.logger)?;
 
     state.logger.runtime_log(format!("/monitor/log/{} was called from {}", id, addr.ip()).as_str(), LoggerMode::Info);
 
-    let path = state.get_log_file(id).log_and_return(&state.logger)?;
+    let path = state.get_log_file(id).runtime_log_and_return_status(&state.logger)?;
 
     let content = tokio::fs::read_to_string(&path).await.map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
@@ -258,12 +258,12 @@ async fn get_entry_log_file(State(state): State<AppState>, ConnectInfo(addr): Co
 
 async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(req): Json<HeartBeatReq>) -> Result<Json<Value>, StatusCode> {
     let id = req.id;
-    require_agent_token(headers.clone(), state.clone(), addr, "/agent/heartbeat".to_string(), id).log_and_return(&state.logger)?;
-    require_key(headers, state.clone(), addr, format!("/agent/delete/{}", id)).log_and_return(&state.logger)?;
+    require_agent_token(headers.clone(), state.clone(), addr, "/agent/heartbeat".to_string(), id).runtime_log_and_return_status(&state.logger)?;
+    require_key(headers, state.clone(), addr,  "/agent/heartbeat".to_string()).runtime_log_and_return_status(&state.logger)?;
 
     state.logger.runtime_log(format!("/agent/heartbeat was called from {}", addr.ip()).as_str(), LoggerMode::Info);
 
-    let entry = state.get_entry(id).log_and_return(&state.logger)?;
+    let entry = state.get_entry(id).runtime_log_and_return_status(&state.logger)?;
     let given_mac = AppState::normalize_mac(req.mac.as_str());
     match entry.strategy {
         MonitorStrat::Heartbeat {mac} => {
@@ -291,7 +291,7 @@ async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): Conn
 }
 
 async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(req): Json<AgentReq>) -> Result<Json<Value>, StatusCode> {
-    require_key(headers.clone(), state.clone(), addr, "/agent/register".to_string()).log_and_return(&state.logger)?;
+    require_key(headers.clone(), state.clone(), addr, "/agent/register".to_string()).runtime_log_and_return_status(&state.logger)?;
 
     state.logger.runtime_log(format!("/agent/register was called from {}", addr.ip()).as_str(), LoggerMode::Info);
 
@@ -301,16 +301,18 @@ async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): Connec
 
     let token = AppState::hash_token(req.token.as_str());
 
-    let id = state.register_agent(hostname, mac, token).await.log_and_return(&state.logger)?;
+    let id = state.register_agent(hostname, mac, token).await.runtime_log_and_return_status(&state.logger)?;
 
     Ok(Json(json!({"message": "agent registered successfully", "id": id})))
 }
 
-async fn delete_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<(), StatusCode> {
-    require_agent_token(headers.clone(), state.clone(), addr, format!("/agent/delete/{}", id), id).log_and_return(&state.logger)?;
-    require_key(headers, state.clone(), addr, format!("/agent/delete/{}", id)).log_and_return(&state.logger)?;
+async fn delete_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, StatusCode> {
+    require_agent_token(headers.clone(), state.clone(), addr, format!("/agent/delete/{}", id), id).runtime_log_and_return_status(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/agent/delete/{}", id)).runtime_log_and_return_status(&state.logger)?;
 
     state.logger.runtime_log(format!("/agent/delete/{id} was called from {}", addr.ip()).as_str(), LoggerMode::Info);
 
-    state.delete_agent(id).await.log_and_return(&state.logger)
+    state.delete_agent(id).await.runtime_log_and_return_status(&state.logger)?;
+
+    Ok(Json(json!({"message": "successfully deleted agent"})))
 }
