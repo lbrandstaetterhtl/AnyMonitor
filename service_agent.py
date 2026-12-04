@@ -178,7 +178,8 @@ def hearbeat(host: str, port: int, agent_token: str, id: str, mac: str) -> None:
 
     headers = {
         "Content-Type": "application/json",
-        "x-agent-token": agent_token
+        "x-agent-token": agent_token,
+        "x-api-key": API_KEY
     }
 
     payload = {

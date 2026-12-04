@@ -1,6 +1,5 @@
 ﻿use crate::monitor::MonitorStrat;
 use serde::{Deserialize, Serialize};
-use std::net::Ipv4Addr;
 use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]

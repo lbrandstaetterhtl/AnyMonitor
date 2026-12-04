@@ -7,16 +7,14 @@ use helpers::logger::{Logger, LoggerMode};
 use std::collections::{HashMap, VecDeque};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
-use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use chrono::Local;
 use sysinfo::System;
-use tokio::sync::broadcast;
-use tokio::time::{Interval, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use sha2::{Digest, Sha256};
+use crate::db::Db;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -27,47 +25,53 @@ pub struct AppState {
     pub monitor_entries: Arc<Mutex<HashMap<Uuid, MonitorEntry>>>,
     pub shutdown: CancellationToken,
     pub running_loops: Arc<Mutex<Vec<Loop>>>,
-    pub agents: Arc<Mutex<Vec<Agent>>>
+    pub agents: Arc<Mutex<Vec<Agent>>>,
+    pub db: Db
 }
 
 impl AppState {
-    pub fn start_monitor(&self, requester: Ipv4Addr, interval_sec: u64, timeout: Duration, logging: bool, strat: MonitorStrat) -> Result<Uuid, StatusCode> {
-        let id = match strat.clone() {
-            MonitorStrat::Heartbeat { mac} => self.get_agent_with_mac(AppState::normalize_mac(mac.as_str())).log_and_return(&self.logger)?.id,
-            _ => Uuid::new_v4()
+    pub async fn start_monitor(&self, requester: Ipv4Addr, interval_sec: u64, timeout: Duration, logging: bool, strat: MonitorStrat) -> Result<Uuid, StatusCode> {
+        let strat = match strat {
+            MonitorStrat::Heartbeat { mac } => MonitorStrat::Heartbeat { mac: AppState::normalize_mac(&mac) },
+            other => other,
+        };
+
+        let id = match &strat {
+            MonitorStrat::Heartbeat { mac } => self.get_agent_with_mac(mac.clone()).runtime_log_and_return_status(&self.logger)?.id,
+            _ => Uuid::new_v4(),
         };
 
         if self.get_entry(id).is_ok() {
             return Err(StatusCode::CONFLICT)
         }
 
-        let (events, _) = broadcast::channel(16);
-
         let now = Local::now();
         let log_file = format!("{}_loop-{}.log", now.format("%Y-%m-%d"), id);
-        let mut map = self.monitor_entries.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
         let entry = MonitorEntry {
             ip_requester: requester,
             interval_sec,
             history: VecDeque::new(),
-            events,
             strategy: strat,
             paused: false,
             timeout,
             log_file,
             logging
         };
-        map.insert(id, entry.clone());
 
-        drop(map);
+        self.db.insert_monitor(entry.clone(), id).await.db_log_and_return(&self.logger).map_err(|e| e.to_status_code())?;
 
-        self.spawn_loop(id).log_and_return(&self.logger)?;
+        {
+            let mut map = self.monitor_entries.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            map.insert(id, entry.clone());
+        }
+
+        self.spawn_loop(id).runtime_log_and_return_status(&self.logger)?;
 
         let info = MonitorInfo::from_entry(id, &entry);
         if entry.logging {
-            self.logger.set_mode(LoggerMode::Info);
-            self.logger.monitor_log(format!("monitor with id '{}' started successfully", id).as_str(), &entry.log_file);
-            self.logger.monitor_log(info.to_json_string().as_str(), &entry.log_file);
+            self.logger.monitor_log(format!("monitor with id '{}' started successfully", id).as_str(), &entry.log_file, LoggerMode::Info);
+            self.logger.monitor_log(info.to_json_string().as_str(), &entry.log_file, LoggerMode::Info);
         }
 
         Ok(id)
@@ -94,55 +98,75 @@ impl AppState {
         Ok(running.ct.clone())
     }
 
-    pub fn stop_monitor(&self, id: Uuid) -> Result<(), Errors> {
+    pub async fn stop_monitor(&self, id: Uuid) -> Result<(), Errors> {
         let entry = self.get_entry(id)?;
+        {
+            let mut map = self.monitor_entries.lock().unwrap();
+            let mut loops = self.running_loops.lock().unwrap();
 
-        let mut map = self.monitor_entries.lock().unwrap();
-        let mut loops = self.running_loops.lock().unwrap();
+            if map.remove(&id).is_none() {
+                return Err(Errors::EntryNotFound { id });
+            }
 
-        if map.remove(&id).is_none() {
-            return Err(Errors::EntryNotFound { id });
+            if let Some(index) = loops.iter().position(|l| l.id == id) {
+                loops.remove(index).ct.cancel();
+            }
         }
 
-        if let Some(index) = loops.iter().position(|l| l.id == id) {
+        self.db.delete_monitor(id).await.db_log_and_return(&self.logger)?;
+
+        if entry.logging {
+            self.logger.monitor_log(format!("monitor with id {} was stopped and removed", id).as_str(), &entry.log_file, LoggerMode::Info);
+
+            match entry.strategy {
+                MonitorStrat::Heartbeat { mac } => {
+                    let _ = match self.get_agent_with_mac(mac) {
+                        Ok(_) => {
+                            self.logger.monitor_log("agent for this monitor is still available", &entry.log_file, LoggerMode::Info);
+                        },
+                        Err(_) => {
+                            self.logger.monitor_log("agent for this monitor is not available", &entry.log_file, LoggerMode::Info);
+                        }
+                    };
+                },
+                _ => {}
+            }
+        }
+
+        Ok(())
+    }
+
+    pub async fn pause_monitor(&self, id: Uuid) -> Result<(), Errors> {
+        let entry = {
+            let mut map = self.monitor_entries.lock().unwrap();
+            let mut loops = self.running_loops.lock().unwrap();
+
+            let Some(entry) = map.get_mut(&id) else {
+                return Err(Errors::EntryNotFound { id });
+            };
+
+            if entry.paused {
+                return Err(Errors::AlreadyPaused { id });
+            }
+            let Some(index) = loops.iter().position(|l| l.id == id) else {
+                return Err(Errors::LoopNotFound { id });
+            };
+
             loops.remove(index).ct.cancel();
-        }
+            entry.set_paused(true);
+            entry.clone()
+        };
+
+        self.db.set_paused(id, true).await.db_log_and_return(&self.logger)?;
 
         if entry.logging {
-            self.logger.set_mode(LoggerMode::Info);
-            self.logger.monitor_log(format!("monitor with id {} was stopped and removed", id).as_str(), &entry.log_file);
+            self.logger.monitor_log(format!("monitor with id {} was paused", id).as_str(), &entry.log_file, LoggerMode::Info);
         }
 
         Ok(())
     }
 
-    pub fn pause_monitor(&self, id: Uuid) -> Result<(), Errors> {
-        let mut map = self.monitor_entries.lock().unwrap();
-        let mut loops = self.running_loops.lock().unwrap();
-
-        let Some(entry) = map.get_mut(&id) else {
-            return Err(Errors::EntryNotFound { id });
-        };
-
-        if entry.paused {
-            return Err(Errors::AlreadyPaused { id });
-        }
-        let Some(index) = loops.iter().position(|l| l.id == id) else {
-            return Err(Errors::LoopNotFound { id });
-        };
-
-        loops.remove(index).ct.cancel();
-        entry.set_paused(true);
-
-        if entry.logging {
-            self.logger.set_mode(LoggerMode::Info);
-            self.logger.monitor_log(format!("monitor with id {} was paused", id).as_str(), &entry.log_file);
-        }
-
-        Ok(())
-    }
-
-    pub fn resume_monitor(&self, id: Uuid) -> Result<(), Errors> {
+    pub async fn resume_monitor(&self, id: Uuid) -> Result<(), Errors> {
         {
             let mut map = self.monitor_entries.lock().unwrap();
 
@@ -157,10 +181,11 @@ impl AppState {
             entry.set_paused(false);
 
             if entry.logging {
-                self.logger.set_mode(LoggerMode::Info);
-                self.logger.monitor_log(format!("monitor with id {} was resumed", id).as_str(), &entry.log_file);
+                self.logger.monitor_log(format!("monitor with id {} was resumed", id).as_str(), &entry.log_file, LoggerMode::Info);
             }
         }
+
+        self.db.set_paused(id, false).await.db_log_and_return(&self.logger)?; 
 
         self.spawn_loop(id)?;
         Ok(())
@@ -198,7 +223,8 @@ impl AppState {
     }
 
     pub fn get_agent_with_mac(&self, mac: String) -> Result<Agent, Errors> {
-        Ok(self.agents.lock().unwrap().iter().find(|a| a.mac == mac).ok_or(Errors::AgentMacNotFound {mac})?.clone())
+        let mac = AppState::normalize_mac(mac.as_str());
+        Ok(self.agents.lock().unwrap().iter().find(|a| a.mac == mac).ok_or(Errors::AgentMacNotFound { mac })?.clone())
     }
 
     pub fn hash_token(token: &str) -> [u8; 32] {
@@ -207,5 +233,64 @@ impl AppState {
 
     pub fn normalize_mac(mac: &str) -> String {
         mac.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().to_lowercase()
+    }
+
+    pub fn restore_db_monitors(&self) -> Result<(), Errors> {
+        let to_start: Vec<Uuid> = self.monitor_entries.lock().unwrap()
+            .iter()
+            .filter(|(_, e)| !e.paused)
+            .map(|(id, _)| *id)
+            .collect();
+
+        for id in &to_start {
+            self.spawn_loop(*id).map_err(|e| e)?;
+        }
+
+        self.logger.runtime_log(&format!("restored {} monitors from database", to_start.len()), LoggerMode::Info);
+
+        Ok(())
+    }
+
+    pub async fn register_agent(&self, hostname: String, mac: String, token: [u8; 32]) -> Result<Uuid, Errors> {
+        {
+            let agents = self.agents.lock().unwrap();
+
+            if agents.iter().any(|a| a.mac == mac) {
+                return Err(Errors::AgentAlreadyExistsMAC { mac });
+            }
+        }
+
+        let id = Uuid::new_v4();
+        let agent = Agent { hostname, token, id, beat: None, last_beat: None, mac };
+
+        self.db.insert_agent(agent.clone()).await.db_log_and_return(&self.logger)?;
+
+        self.agents.lock().unwrap().push(agent);
+
+        self.logger.runtime_log(&format!("agent {id} registered"), LoggerMode::Info);
+
+        Ok(id)
+    }
+
+    pub async fn delete_agent(&self, id: Uuid) -> Result<(), Errors> {
+        self.db.delete_agent(id).await.db_log_and_return(&self.logger)?;
+
+        {
+            let mut agents = self.agents.lock().unwrap();
+            if let Some(index) = agents.iter().position(|a| a.id == id) {
+                agents.remove(index);
+            }
+            else {
+                return Err(Errors::AgentNotFound {id})
+            }
+        }
+
+        match self.stop_monitor(id).await {
+            Ok(_) => Ok(()),
+            Err(e) => match e {
+                Errors::EntryNotFound {id: _} => Ok(()),
+                _ => Err(e)
+            }
+        }
     }
 }

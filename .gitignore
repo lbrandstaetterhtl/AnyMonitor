@@ -4,3 +4,6 @@
 service_agent_config.json
 config.json
 *.log
+*.db
+*.db-wal
+*.db-shm
