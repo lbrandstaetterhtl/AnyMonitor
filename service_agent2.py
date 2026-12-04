@@ -467,7 +467,7 @@ def main() -> int:
         return 0
     
     except Exception as e:
-        log(f"Unexpected error has occured. Error {e}", basic_config.log_file)
+        log(f"Unexpected error has occurred. Error {e}", basic_config.log_file)
         return 99
 
     
