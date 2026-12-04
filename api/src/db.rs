@@ -167,7 +167,7 @@ impl Db {
             .execute(&self.pool)
             .await {
             Ok(_) => Ok(()),
-            Err(e) => Err(Errors::DBInsertError {table: "monitors".to_string(), e: e.to_string()})
+            Err(e) => Err(Errors::DBUpdateError {table: "monitors".to_string(), e: e.to_string()})
         }
     }
 

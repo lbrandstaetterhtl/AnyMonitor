@@ -113,7 +113,7 @@ impl AppState {
             }
         }
 
-        self.db.delete_monitor(id).await.map_err(|e| Errors::DBDeleteError {table: "monitors".to_string(), e: e.to_string()})?;
+        self.db.delete_monitor(id).await.db_log_and_return(&self.logger)?;
 
         if entry.logging {
             self.logger.monitor_log(format!("monitor with id {} was stopped and removed", id).as_str(), &entry.log_file, LoggerMode::Info);
@@ -185,9 +185,7 @@ impl AppState {
             }
         }
 
-        if let Err(e) = self.db.set_paused(id, false).await {
-            self.logger.runtime_log(&format!("db: resume monitor {id} failed: {e}"), LoggerMode::Error);
-        }
+        self.db.set_paused(id, false).await.db_log_and_return(&self.logger)?; 
 
         self.spawn_loop(id)?;
         Ok(())
@@ -237,7 +235,7 @@ impl AppState {
         mac.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().to_lowercase()
     }
 
-    pub fn restore_db_monitors(&self) {
+    pub fn restore_db_monitors(&self) -> Result<(), Errors> {
         let to_start: Vec<Uuid> = self.monitor_entries.lock().unwrap()
             .iter()
             .filter(|(_, e)| !e.paused)
@@ -245,16 +243,18 @@ impl AppState {
             .collect();
 
         for id in &to_start {
-            let _ = self.spawn_loop(*id).runtime_log_and_return_status(&self.logger);
+            self.spawn_loop(*id).map_err(|e| e)?;
         }
 
         self.logger.runtime_log(&format!("restored {} monitors from database", to_start.len()), LoggerMode::Info);
+
+        Ok(())
     }
 
     pub async fn register_agent(&self, hostname: String, mac: String, token: [u8; 32]) -> Result<Uuid, Errors> {
         {
             let agents = self.agents.lock().unwrap();
-            
+
             if agents.iter().any(|a| a.mac == mac) {
                 return Err(Errors::AgentAlreadyExistsMAC { mac });
             }
@@ -274,13 +274,13 @@ impl AppState {
 
     pub async fn delete_agent(&self, id: Uuid) -> Result<(), Errors> {
         self.db.delete_agent(id).await.db_log_and_return(&self.logger)?;
-        
+
         {
             let mut agents = self.agents.lock().unwrap();
             if let Some(index) = agents.iter().position(|a| a.id == id) {
                 agents.remove(index);
             }
-            else { 
+            else {
                 return Err(Errors::AgentNotFound {id})
             }
         }
@@ -290,7 +290,7 @@ impl AppState {
             Err(e) => match e {
                 Errors::EntryNotFound {id: _} => Ok(()),
                 _ => Err(e)
-            } 
+            }
         }
     }
 }

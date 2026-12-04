@@ -14,6 +14,7 @@ use std::time::Instant;
 use sysinfo::System;
 use tokio_util::sync::CancellationToken;
 use crate::db::Db;
+use crate::errors::LogAndReturn;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -22,23 +23,11 @@ async fn main() -> anyhow::Result<()> {
 
     let config_arc = Arc::new(config.clone());
     let logger_arc = Arc::new(Logger::new(config.runtime_log_file, config.monitor_log_dir, config.db_log_file));
-    let monitors = match db.load_monitors().await {
-        Ok(m) => m,
-        Err(e) => {
-            logger_arc.runtime_log(e.to_string().as_str(), LoggerMode::Warn);
-            return Err(anyhow::Error::new(e))
-        }
-    };
+    let monitors = db.load_monitors().await.runtime_log_and_return_anyhow(&logger_arc)?; 
     let monitor_entries = Arc::new(Mutex::new(monitors));
     let running_loops = Arc::new(Mutex::new(Vec::new()));
     let shutdown = CancellationToken::new();
-    let agents = match db.load_agents().await {
-        Ok(a) => a,
-        Err(e) => {
-            logger_arc.runtime_log(e.to_string().as_str(), LoggerMode::Warn);
-            return Err(anyhow::Error::new(e))
-        }
-    };
+    let agents = db.load_agents().await.runtime_log_and_return_anyhow(&logger_arc)?;
     let agents_arc = Arc::new(Mutex::new(agents));
     let state = AppState {
         logger: logger_arc,
@@ -64,7 +53,7 @@ async fn main() -> anyhow::Result<()> {
     println!("Listening on: {}", socket_addr);
     state.logger.runtime_log("Server started successfully!", LoggerMode::Info);
 
-    state.restore_db_monitors();
+    state.restore_db_monitors().runtime_log_and_return_anyhow(&state.logger)?;
 
     axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown_signal(state.clone())).await?;
 

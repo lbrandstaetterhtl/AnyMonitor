@@ -195,13 +195,10 @@ async fn stop_monitor(State(state): State<AppState>, ConnectInfo(addr): ConnectI
 
     state.logger.runtime_log(format!("/monitor/stop/{} was called from {}", id, addr.ip()).as_str(), LoggerMode::Info);
 
-    match state.stop_monitor(id).await {
-        Ok(_) => {
-            state.logger.runtime_log(format!("monitor with id {} successfully stopped", id).as_str(), LoggerMode::Info);
-            Ok(Json(json!({"message": "monitor successfully stopped"})))
-        },
-        Err(e) => Err(e.to_status_code())
-    }
+    state.stop_monitor(id).await.runtime_log_and_return_status(&state.logger)?;
+
+    state.logger.runtime_log(format!("monitor with id {} successfully stopped", id).as_str(), LoggerMode::Info);
+    Ok(Json(json!({"message": "monitor successfully stopped"})))
 }
 
 async fn get_all_entries(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {

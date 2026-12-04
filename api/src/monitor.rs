@@ -402,7 +402,10 @@ async fn full_http_check(ip: Ipv4Addr, port: u16, path: &str, https: bool, state
 async fn check_heartbeat(id: Uuid, state: AppState, timeout: Duration, interval: u64, entry: MonitorEntry) -> HeartbeatResult {
     let agent = match state.get_agent_with_id(id) {
         Ok(a) => a,
-        Err(_) => {return HeartbeatResult {beat: None, alive: false}}
+        Err(e) => {
+            state.logger.db_log(e.to_string().as_str(), LoggerMode::Warn);
+            return HeartbeatResult {beat: None, alive: false }
+        }
     };
 
     let result = HeartbeatResult::from_agent(agent, timeout, interval);
