@@ -1,5 +1,4 @@
-﻿use std::iter::Iterator;
-use std::net::IpAddr;
+﻿use std::net::IpAddr;
 use reqwest::StatusCode;
 use uuid::Uuid;
 use thiserror::Error;
