@@ -5,7 +5,6 @@ use std::time::Duration;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::sqlite::SqliteJournalMode::Wal;
 use sqlx::{Row, SqlitePool};
-use tokio::sync::broadcast;
 use uuid::Uuid;
 use crate::errors::Errors;
 use crate::monitor::{Agent, MonitorEntry, MonitorStrat};
@@ -67,13 +66,11 @@ impl Db {
 
             let interval_sec: i64 = row.get("interval_sec");
             let timeout_ms: i64 = row.get("timeout_ms");
-            let (events, _) = broadcast::channel(16);
 
             let monitor = MonitorEntry {
                 ip_requester,
                 interval_sec: interval_sec as u64,
                 history: VecDeque::new(),
-                events,
                 strategy,
                 paused: row.get("paused"),
                 timeout: Duration::from_millis(timeout_ms as u64),
@@ -164,6 +161,14 @@ impl Db {
     pub async fn set_paused(&self, id: Uuid, paused: bool) -> Result<(), sqlx::Error> {
         sqlx::query("UPDATE monitors SET paused = ? WHERE id = ?")
             .bind(paused)
+            .bind(id.to_string())
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn delete_agent(&self, id: Uuid) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM agents WHERE id = ?")
             .bind(id.to_string())
             .execute(&self.pool)
             .await?;

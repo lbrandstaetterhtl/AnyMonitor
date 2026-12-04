@@ -40,7 +40,8 @@ pub fn get_router() -> Router<AppState> {
 
     let agent_routes = Router::new()
         .route("/heartbeat", post(record_heartbeat))
-        .route("/register", post(register_agent));
+        .route("/register", post(register_agent))
+        .route("/delte", delete(delete_agent));
 
     Router::new()
         .route("/", get(root))
@@ -257,7 +258,8 @@ async fn get_entry_log_file(State(state): State<AppState>, ConnectInfo(addr): Co
 
 async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(req): Json<HeartBeatReq>) -> Result<Json<Value>, StatusCode> {
     let id = req.id;
-    require_agent_token(headers, state.clone(), addr, "/agent/heartbeat".to_string(), id).log_and_return(&state.logger)?;
+    require_agent_token(headers.clone(), state.clone(), addr, "/agent/heartbeat".to_string(), id).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/agent/delete/{}", id)).log_and_return(&state.logger)?;
 
     state.logger.runtime_log(format!("/agent/heartbeat was called from {}", addr.ip()).as_str(), LoggerMode::Info);
 
@@ -297,10 +299,18 @@ async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): Connec
 
     let mac = AppState::normalize_mac(req.mac.as_str());
 
-
     let token = AppState::hash_token(req.token.as_str());
 
     let id = state.register_agent(hostname, mac, token).await.log_and_return(&state.logger)?;
 
     Ok(Json(json!({"message": "agent registered successfully", "id": id})))
+}
+
+async fn delete_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<(), StatusCode> {
+    require_agent_token(headers.clone(), state.clone(), addr, format!("/agent/delete/{}", id), id).log_and_return(&state.logger)?;
+    require_key(headers, state.clone(), addr, format!("/agent/delete/{}", id)).log_and_return(&state.logger)?;
+
+    state.logger.runtime_log(format!("/agent/delete/{id} was called from {}", addr.ip()).as_str(), LoggerMode::Info);
+
+    state.delete_agent(id).await.log_and_return(&state.logger)
 }

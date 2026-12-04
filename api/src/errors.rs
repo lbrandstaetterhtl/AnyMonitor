@@ -36,7 +36,9 @@ pub enum Errors {
     #[error("agent with hostname '{hostname}' already exists")]
     AgentAlreadyExistsHostname {hostname: String},
     #[error("agent with mac '{mac}' already exists")]
-    AgentAlreadyExistsMAC {mac: String}
+    AgentAlreadyExistsMAC {mac: String},
+    #[error("couldn't delete from table ({table}) (Error: {e})")]
+    DBDeleteError {table: String, e: String}
 }
 
 impl Errors {
@@ -57,7 +59,8 @@ impl Errors {
             Errors::DBLoadRowError {table: _, row: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
             Errors::DBInsertError {table: _, e:_} => StatusCode::INTERNAL_SERVER_ERROR,
             Errors::AgentAlreadyExistsHostname {hostname: _} => StatusCode::CONFLICT,
-            Errors::AgentAlreadyExistsMAC {mac: _} => StatusCode::CONFLICT
+            Errors::AgentAlreadyExistsMAC {mac: _} => StatusCode::CONFLICT,
+            Errors::DBDeleteError {table: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR
         }
     }
 }

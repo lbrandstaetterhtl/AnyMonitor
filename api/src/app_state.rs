@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use chrono::Local;
 use sysinfo::System;
-use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use sha2::{Digest, Sha256};
@@ -46,8 +45,6 @@ impl AppState {
             return Err(StatusCode::CONFLICT)
         }
 
-        let (events, _) = broadcast::channel(16);
-
         let now = Local::now();
         let log_file = format!("{}_loop-{}.log", now.format("%Y-%m-%d"), id);
 
@@ -55,7 +52,6 @@ impl AppState {
             ip_requester: requester,
             interval_sec,
             history: VecDeque::new(),
-            events,
             strategy: strat,
             paused: false,
             timeout,
@@ -117,9 +113,7 @@ impl AppState {
             }
         }
 
-        if let Err(e) = self.db.delete_monitor(id).await {
-            self.logger.runtime_log(&format!("db: delete monitor {id} failed: {e}"), LoggerMode::Error);
-        }
+        self.db.delete_monitor(id).await.map_err(|e| Errors::DBDeleteError {table: "monitors".to_string(), e: e.to_string()})?;
 
         if entry.logging {
             self.logger.monitor_log(format!("monitor with id {} was stopped and removed", id).as_str(), &entry.log_file, LoggerMode::Info);
@@ -281,5 +275,27 @@ impl AppState {
         self.logger.runtime_log(&format!("agent {id} registered"), LoggerMode::Info);
 
         Ok(id)
+    }
+
+    pub async fn delete_agent(&self, id: Uuid) -> Result<(), Errors> {
+        {
+            let mut agents = self.agents.lock().unwrap();
+            if let Some(index) = agents.iter().position(|a| a.id == id) {
+                agents.remove(index);
+            }
+            else { 
+                return Err(Errors::AgentNotFound {id})
+            }
+        }
+
+        self.db.delete_agent(id).await.map_err(|e| Errors::DBDeleteError {table: "agents".to_string(), e: e.to_string()})?;
+
+        match self.stop_monitor(id).await {
+            Ok(_) => Ok(()),
+            Err(e) => match e {
+                Errors::EntryNotFound {id: _} => Ok(()),
+                _ => Err(e)
+            } 
+        }
     }
 }

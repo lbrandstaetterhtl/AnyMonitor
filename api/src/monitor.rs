@@ -4,11 +4,10 @@ use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 use axum::http::StatusCode;
-use chrono::{DateTime, Local, TimeDelta, Utc};
+use chrono::{DateTime, Local, TimeDelta};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::net::TcpStream;
-use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use tokio::time::{Interval, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
@@ -122,8 +121,6 @@ impl RecordResult for PingResult {
     fn record_result(self, state: AppState, id: Uuid) {
         let mut map = state.monitor_entries.lock().unwrap();
         if let Some(entry) = map.get_mut(&id) {
-            let _ = entry.events.send(CheckResult::Icmp(self.clone()));
-
             if entry.history.len() >= HISTORY_LIMIT {
                 entry.history.pop_front();
             }
@@ -136,8 +133,6 @@ impl RecordResult for TcpResult {
     fn record_result(self, state: AppState, id: Uuid) {
         let mut map = state.monitor_entries.lock().unwrap();
         if let Some(entry) = map.get_mut(&id) {
-            let _ = entry.events.send(CheckResult::Tcp(self.clone()));
-
             if entry.history.len() >= HISTORY_LIMIT {
                 entry.history.pop_front();
             }
@@ -150,8 +145,6 @@ impl RecordResult for HttpResult {
     fn record_result(self, state: AppState, id: Uuid) {
         let mut map = state.monitor_entries.lock().unwrap();
         if let Some(entry) = map.get_mut(&id) {
-            let _ = entry.events.send(CheckResult::Http(self.clone()));
-
             if entry.history.len() >= HISTORY_LIMIT {
                 entry.history.pop_front();
             }
@@ -164,11 +157,10 @@ impl RecordResult for HeartbeatResult {
     fn record_result(self, state: AppState, id: Uuid) {
         let mut map = state.monitor_entries.lock().unwrap();
         if let Some(entry) = map.get_mut(&id) {
-            let _ = entry.events.send(CheckResult::Heartbeat(self.clone()));
-
             if entry.history.len() >= HISTORY_LIMIT {
                 entry.history.pop_front();
             }
+
             entry.history.push_back(CheckResult::Heartbeat(self.clone()));
         }
     }
@@ -179,7 +171,6 @@ pub struct MonitorEntry {
     pub ip_requester: Ipv4Addr,
     pub interval_sec: u64,
     pub history: VecDeque<CheckResult>,
-    pub events: broadcast::Sender<CheckResult>,
     pub strategy: MonitorStrat,
     pub paused: bool,
     pub timeout: Duration,
