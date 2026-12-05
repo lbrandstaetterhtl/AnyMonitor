@@ -1,0 +1,136 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "AnyMonitor Agent Configuration",
+    "description": "Persistent agent configuration containing registration credentials, monitor settings and agent metadata.",
+    "type": "object",
+  
+    "properties" : 
+    {
+        "agent_auth" : 
+        {
+            "type" : "object",
+            "properties": 
+            {
+                "agent_id" : 
+                {
+                    "type" : "string",
+                    "format": "uuid",
+                    "minLength": 1,
+                    "maxLength": 256
+                },
+
+                "agent_token" : 
+                {
+                    "title": "Agent Authentication Token",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[\\x21-\\x7E]+$",
+                    "description": "Randomly generated authentication token used to authenticate subsequent agent requests.",
+                    "writeOnly": true
+                },
+
+                "agent_mac": {
+                    "title": "MAC Address",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$",
+                    "description": "MAC address used to identify the monitored host. Must remain consistent across registration and heartbeat requests.",
+                    "examples": ["aa:bb:cc:dd:ee:ff"]
+                },
+
+                "is_monitor_started" : 
+                 {
+                    "title": "Monitor Start State",
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Last known monitor start state. Does not guarantee that the monitor is currently running on the server."
+                }
+            },
+
+            "required": [
+                "agent_id",
+                "agent_token",
+                "agent_mac",
+                "is_monitor_started"
+            ],
+
+            "additionalProperties": false
+        },
+
+        "agent_config" : 
+        {
+            "type" : "object",
+            "properties": 
+            {
+                "hostname": 
+                {
+                    "title": "Host Name",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 253,
+                    "description": "Unique hostname of the monitored system, used for identification and display on the server.",
+                    "examples": ["LINUX-SERVER-01"]
+                },
+
+                "interval" : 
+                {
+                    "title": "Heartbeat Interval",
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 3600,
+                    "default": 10,
+                    "description": "Time in seconds between scheduled heartbeat transmissions.",
+                    "examples": [5, 10, 30, 60]
+                },
+
+                "timeout_ms" : 
+                {
+                    "title": "Heartbeat Timeout Tolerance",
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 600000,
+                    "default": 5000,
+                    "description": "Additional tolerance in milliseconds after the expected heartbeat interval before the server considers the agent offline.",
+                    "examples": [1000, 5000, 10000]
+                },
+
+                "logging" : 
+                {
+                    "title": "Server-Side Monitor Logging",
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Enables server-side logging of monitor checks."
+                }
+            },
+            "required": [
+                "hostname",
+                "interval",
+                "timeout_ms",
+                "logging"
+            ],
+            
+            "additionalProperties": false
+        },
+
+        "agent_version" : 
+        {
+            "title": "Agent Version",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Software version stored in the persistent agent configuration.",
+            "examples": ["0.0.1", "1.2.0"]
+        }
+
+
+
+
+    },
+    "required": [
+        "agent_auth",
+        "agent_version",
+        "agent_config"
+    ],
+    "additionalProperties": false
+
+}

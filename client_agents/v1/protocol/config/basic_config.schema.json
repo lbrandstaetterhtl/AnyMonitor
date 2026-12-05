@@ -1,0 +1,59 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "AnyMonitor Basic Configuration",
+    "description": "Local agent startup configuration containing server connection settings and configuration file locations.",
+    "type": "object",
+  
+    "properties" : 
+    {
+        "host" : 
+        {
+            "title": "Server Host",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 253,
+            "pattern": "^[a-zA-Z0-9.-]+$",
+            "description": "Hostname or IPv4 address of the AnyMonitor server without scheme, port or path.",
+            "examples": ["localhost", "192.168.1.100"]
+        },
+        
+        "port" : 
+        {
+            "title": "Server Port",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "default": 8000,
+            "description": "TCP port on which the AnyMonitor server accepts HTTP requests."
+        },
+
+        "server_api_key" : 
+        {
+            "title": "Server API Key",
+            "type": "string",
+            "minLength": 1,
+            "description": "API key used to authenticate requests to the AnyMonitor server.",
+            "writeOnly": true
+        },
+
+        "config_file" : 
+        {
+            "title": "Agent Configuration File",
+            "type": "string",
+            "minLength": 1,
+            "description": "Relative or absolute path to the persistent agent configuration file.",
+            "examples": ["agent_config.json", "config/agent.json"]
+        }
+
+
+    
+    },
+    "required": [
+        "host",
+        "port",
+        "config_file",
+        "server_api_key"
+    ],
+    "additionalProperties": true
+
+}

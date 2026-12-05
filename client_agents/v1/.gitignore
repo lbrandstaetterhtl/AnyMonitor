@@ -1,0 +1,171 @@
+# ============================================================
+# Python
+# ============================================================
+
+# Bytecode and cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+.venv-build/
+venv/
+env/
+ENV/
+
+# Packaging
+*.egg-info/
+.eggs/
+*.egg
+*.whl
+pip-wheel-metadata/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Static analysis
+.mypy_cache/
+.ruff_cache/
+.pytype/
+.pyre/
+
+
+# ============================================================
+# Dart
+# ============================================================
+
+# Dart SDK and package management
+.dart_tool/
+.packages
+.pub/
+.pub-cache/
+
+# Generated documentation
+doc/api/
+
+# Testing and coverage
+coverage/
+
+# Compiled Dart files
+*.dart.js
+*.dart.js.map
+*.dart.js.deps
+*.dill
+*.snapshot
+*.aot
+
+
+# ============================================================
+# Build artifacts
+# ============================================================
+
+dist/
+out/
+release/
+releases/
+
+# PyInstaller
+*.spec
+
+# Nuitka
+*.build/
+*.dist/
+*.onefile-build/
+*.onefile-temp/
+
+# Generated binaries
+*.exe
+*.dll
+*.so
+*.so.*
+*.dylib
+*.bin
+*.o
+*.obj
+*.a
+*.lib
+*.pdb
+
+# Generated Linux executables
+anymonitor-agent
+
+
+# ============================================================
+# AnyMonitor runtime files
+# ============================================================
+
+# Configuration and authentication
+agent_config.json
+basic_config.json
+server_config.json
+service_agent_config.json
+
+# Logs
+logs/
+*.log
+*.log.*
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Certificates and private keys
+*.pem
+*.key
+*.pfx
+*.p12
+
+
+# ============================================================
+# Temporary files
+# ============================================================
+
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+.cache/
+tmp/
+temp/
+
+
+# ============================================================
+# IDEs and editors
+# ============================================================
+
+.vscode/
+.idea/
+*.iml
+.vs/
+.history/
+
+
+# ============================================================
+# Operating systems
+# ============================================================
+
+# Windows
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Linux
+.directory
+.Trash-*
+
+agent_configV*.json
+/build/

@@ -1,0 +1,107 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "AnyMonitor Agent Registration Request",
+    "description": "Registers a new agent on the AnyMonitor server and requests a unique agent ID.",
+    "type": "object",
+  
+    "properties" : {
+        "method" : {
+            "const" : "POST"
+        },
+
+        "headers" : 
+        {
+            "type" : "object",
+
+            "properties" : 
+            {   
+                "Content-Type" : 
+                {
+                    "const" : "application/json"
+                },
+
+                "x-api-key" :
+                {
+                    "title": "Server API Key",
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "API key used to authenticate requests to the AnyMonitor server.",
+                    "writeOnly": true
+                }
+            },
+
+            "required" : 
+            [
+                "Content-Type",
+                "x-api-key"
+            ]
+            
+        },
+
+        "body" :
+        {
+            "type" : "object",
+            "properties": 
+            {
+                
+
+                "mac": 
+                {
+                    "title": "MAC Address",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$",
+                    "description": "MAC address used to identify the monitored host. Must remain consistent across registration and heartbeat requests.",
+                    "examples": ["aa:bb:cc:dd:ee:ff"]
+                },
+
+                "hostname": 
+                {
+                    "title": "Host Name",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 253,
+                    "description": "Unique hostname of the monitored system, used for identification and display on the server.",
+                    "examples": ["LINUX-SERVER-01"]
+                },
+
+                "token" : 
+                {
+                    "title": "Agent Authentication Token",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[\\x21-\\x7E]+$",
+                    "description": "Randomly generated authentication token used to authenticate subsequent agent requests.",
+                    "writeOnly": true
+                }
+            },
+            "required": 
+            [
+                "mac",
+                "hostname",
+                "token"
+            ],
+
+            "additionalProperties": false
+           
+        },
+
+        "path" : 
+        {
+            "const" : "/agent/register"
+        }
+    },
+
+    
+
+    "required": 
+    [
+        
+        "method",
+        "headers",
+        "body",
+        "path"
+    ],
+
+    "additionalProperties": false
+}

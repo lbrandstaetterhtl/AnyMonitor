@@ -1,0 +1,125 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "AnyMonitor Agent Heartbeat Request",
+    "description": "Periodically reports agent availability and system information to the AnyMonitor server.",
+    "type": "object",
+  
+    "properties" : {
+        "method" : {
+            "const" : "POST"
+        },
+
+        "headers" : 
+        {
+            "type" : "object",
+
+            "properties" : 
+            {   
+                "Content-Type" : 
+                {
+                    "const" : "application/json"
+                },
+
+                "x-agent-token" : 
+                {
+                    "title": "Agent Authentication Token",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[\\x21-\\x7E]+$",
+                    "description": "Authentication token generated during agent registration.",
+                    "writeOnly": true
+                },
+
+                "x-api-key" :
+                {
+                    "title": "Server API Key",
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "API key used to authenticate requests to the AnyMonitor server.",
+                    "writeOnly": true
+                }
+            },
+
+            "required" : 
+            [
+                "Content-Type",
+                "x-agent-token",
+                "x-api-key"
+            ]
+            
+        },
+
+        "body" :
+        {
+            "type" : "object",
+            "properties": 
+            {
+                "id" : 
+                {
+                    "title": "Agent ID",
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Unique agent identifier assigned by the server during registration."
+                },
+
+                "mac" : 
+                {
+                    "title": "MAC Address",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$",
+                    "description": "MAC address used during agent registration.",
+                    "examples": ["aa:bb:cc:dd:ee:ff"]
+                },
+
+                "uptime" :
+                {
+                    "title": "System Uptime",
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Elapsed system uptime in seconds since the operating system was booted.",
+                    "examples": [0, 3600, 86400]
+                },
+
+                "agent_version" : 
+                {
+                    "title": "Agent Version",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Software version of the currently running AnyMonitor agent.",
+                    "examples": ["0.0.1", "1.2.0", "2.0.0-beta.1"]
+                }
+            },
+            "required": 
+            [
+                "id",
+                "mac",
+                "uptime",
+                "agent_version"
+            ],
+
+            "additionalProperties": false
+           
+        },
+
+        "path" : 
+        {
+            "type" : "string",
+            "const" : "/agent/heartbeat"
+        }
+    },
+
+    
+
+    "required": 
+    [
+        
+        "method",
+        "headers",
+        "body",
+        "path"
+    ],
+
+    "additionalProperties": false
+}

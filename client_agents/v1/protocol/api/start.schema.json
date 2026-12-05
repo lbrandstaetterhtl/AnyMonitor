@@ -1,0 +1,141 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "AnyMonitor Monitor Start Request",
+    "description": "Starts a heartbeat-based monitor for a previously registered agent.",
+
+    "type": "object",
+  
+    "properties" : {
+        "method" : {
+            "const" : "POST"
+        },
+
+        "headers" : 
+        {
+            "type" : "object",
+
+            "properties" : 
+            {   
+                "Content-Type" : 
+                {
+                    "const" : "application/json"
+                },
+
+                "x-api-key" :
+                {
+                    "title": "Server API Key",
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "API key used to authenticate requests to the AnyMonitor server.",
+                    "writeOnly": true
+                }
+            },
+
+            "required" : 
+            [
+                "Content-Type",
+                "x-api-key"
+            ]
+            
+        },
+
+        "body" :
+        {
+            "type" : "object",
+            "properties": 
+            {
+                
+                "strategy" : 
+                {
+                    "type" : "object",
+                    "properties": 
+                    {
+                        "heartbeat" : 
+                        {
+                            "type" : "object",
+                            "properties": 
+                            {
+                                "mac": {
+                                    "title": "MAC Address",
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$",
+                                    "description": "MAC address used to identify the monitored host. Must remain consistent across registration and heartbeat requests.",
+                                    "examples": ["aa:bb:cc:dd:ee:ff"]
+                                }
+                            },
+                            "required": [ "mac" ],
+                            "additionalProperties": false
+
+                            
+                        }
+                    },
+                    "required": ["heartbeat"],
+                    "additionalProperties": false
+                        
+                    
+                    
+                },
+
+                "interval_sec" : 
+                {
+                    "title": "Heartbeat Interval",
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 3600,
+                    "default": 10,
+                    "description": "Time in seconds between scheduled heartbeat transmissions and server-side monitor checks.",
+                    "examples": [5, 10, 30, 60]
+                },
+
+                "timeout_ms" : 
+                {
+                    "title": "Heartbeat Timeout Tolerance",
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 600000,
+                    "default": 5000,
+                    "description": "Additional tolerance in milliseconds after the expected heartbeat interval before the server considers the agent offline.",
+                    "examples": [1000, 5000, 10000]
+                },
+
+                "logging" : 
+                {
+                    "title": "Server-Side Monitor Logging",
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Enables server-side logging of monitor checks."
+                }
+
+                
+            },
+            "required": 
+            [
+                "strategy",
+                "interval_sec",
+                "timeout_ms",
+                "logging"
+            ],
+
+            "additionalProperties": false
+           
+        },
+
+        "path" : 
+        {
+            "const" : "/monitor/start"
+        }
+    },
+
+    
+
+    "required": 
+    [
+        
+        "method",
+        "headers",
+        "body",
+        "path"
+    ],
+
+    "additionalProperties": false
+}
