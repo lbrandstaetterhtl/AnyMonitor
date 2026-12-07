@@ -55,13 +55,13 @@ pub enum Errors {
 
     #[error("couldn't update value '{value}' in table '{table}' (Error: {e})")]
     DBUpdateError {table: String, value: String, e: String},
-    
+
     #[error("monitor with id '{id}' already exists")]
     EntryAlreadyExists {id: Uuid},
-    
+
     #[error("unknown error occurred (Error: {e})")]
     Unknown {e: String}
-    
+
 }
 
 impl Errors {
@@ -98,8 +98,6 @@ pub trait LogAndReturn<T> {
     fn db_log_and_return(self, logger: &Logger) -> Result<T, Errors>;
 
     fn runtime_log_and_return_anyhow(self, logger: &Logger) -> Result<T, anyhow::Error>;
-
-    fn runtime_log(self, logger: &Logger) -> Result<T, Errors>;
 }
 
 impl<T> LogAndReturn<T> for Result<T, Errors> {
@@ -121,13 +119,6 @@ impl<T> LogAndReturn<T> for Result<T, Errors> {
         self.map_err(|e| {
             logger.runtime_log(&e.to_string(), LoggerMode::Warn);
             anyhow::Error::new(e)
-        })
-    }
-
-    fn runtime_log(self, logger: &Logger) -> Result<T, Errors> {
-        self.map_err(|e| {
-            logger.runtime_log(&e.to_string(), LoggerMode::Warn);
-            e
         })
     }
 }

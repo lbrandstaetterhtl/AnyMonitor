@@ -204,7 +204,7 @@ impl AppState {
         self.spawn_loop(id)?;
 
         if entry.logging {
-            self.logger.monitor_log(&format!("monitor with id {} was resumed", id), &entry.log_file, LoggerMode::Info);
+            self.logger.monitor_log(&format!("monitor with id '{}' was resumed", id), &entry.log_file, LoggerMode::Info);
         }
         Ok(())
     }
@@ -287,7 +287,7 @@ impl AppState {
 
         self.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?.push(agent);
 
-        self.logger.runtime_log(&format!("agent {id} registered"), LoggerMode::Info);
+        self.logger.runtime_log(&format!("agent '{id}' registered"), LoggerMode::Info);
 
         Ok(id)
     }
