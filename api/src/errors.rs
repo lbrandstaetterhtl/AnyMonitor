@@ -5,56 +5,63 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum Errors {
-    #[error("entry with id {id} not found")]
+    #[error("entry with id '{id}' not found")]
     EntryNotFound { id: Uuid },
 
-    #[error("loop with id {id} not found")]
+    #[error("loop with id '{id}' not found")]
     LoopNotFound { id: Uuid },
 
-    #[error("Blocked unauthorized request to {path} from {ip} | no api key was given")]
+    #[error("Blocked unauthorized request to '{path}' from '{ip}' | no api key was given")]
     NoApiKey { ip: IpAddr , path: String},
 
-    #[error("Blocked unauthorized request to {path} from {ip} | invalid api key was given")]
+    #[error("Blocked unauthorized request to '{path}' from '{ip}' | invalid api key was given")]
     InvalidApiKey { ip: IpAddr , path: String},
 
     #[error("request data was not processable")]
     InvalidDataGiven,
 
-    #[error("monitor with id {id} is already paused")]
+    #[error("monitor with id '{id}' is already paused")]
     AlreadyPaused { id: Uuid },
 
-    #[error("monitor with id {id} is not paused")]
+    #[error("monitor with id '{id}' is not paused")]
     NotPaused { id: Uuid },
 
-    #[error("Blocked unauthorized request to {path} from {ip} | invalid agent token was given")]
+    #[error("Blocked unauthorized request to '{path}' from '{ip}' | invalid agent token was given")]
     InvalidAgentToken {ip: IpAddr, path: String},
 
-    #[error("Blocked unauthorized request to {path} from {ip} | no agent token was given")]
+    #[error("Blocked unauthorized request to '{path}' from '{ip}' | no agent token was given")]
     NoAgentToken {ip: IpAddr, path: String},
 
-    #[error("agent with id {id} not found")]
+    #[error("agent with id '{id}' not found")]
     AgentNotFound { id: Uuid },
 
-    #[error("agent with mac {mac} not found")]
+    #[error("agent with mac '{mac}' not found")]
     AgentMacNotFound { mac: String },
 
-    #[error("couldn't load table ({table}) from db (Error: {e})")]
+    #[error("couldn't load table '{table}' from db (Error: {e})")]
     DBLoadTableError {table: String, e: String},
 
-    #[error("couldn't load row ({row}) in table ({table}) from db (Error: {e})")]
+    #[error("couldn't load row '{row}' in table '{table}' from db (Error: {e})")]
     DBLoadRowError {table: String, row: u16, e: String},
 
-    #[error("couldn't insert in table ({table}) (Error: {e})")]
+    #[error("couldn't insert in table '{table}' (Error: {e})")]
     DBInsertError {table: String, e: String},
 
     #[error("agent with mac '{mac}' already exists")]
-    AgentAlreadyExistsMAC {mac: String},
+    AgentAlreadyExists {mac: String},
 
-    #[error("couldn't delete from table ({table}) (Error: {e})")]
+    #[error("couldn't delete from table '{table}' (Error: {e})")]
     DBDeleteError {table: String, e: String},
 
-    #[error("couldn't update in table ({table}) (Error: {e}")]
-    DBUpdateError {table: String, e: String}
+    #[error("couldn't update value '{value}' in table '{table}' (Error: {e})")]
+    DBUpdateError {table: String, value: String, e: String},
+    
+    #[error("monitor with id '{id}' already exists")]
+    EntryAlreadyExists {id: Uuid},
+    
+    #[error("unknown error occurred (Error: {e})")]
+    Unknown {e: String}
+    
 }
 
 impl Errors {
@@ -74,9 +81,11 @@ impl Errors {
             Errors::DBLoadTableError {table: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
             Errors::DBLoadRowError {table: _, row: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
             Errors::DBInsertError {table: _, e:_} => StatusCode::INTERNAL_SERVER_ERROR,
-            Errors::AgentAlreadyExistsMAC {mac: _} => StatusCode::CONFLICT,
+            Errors::AgentAlreadyExists {mac: _} => StatusCode::CONFLICT,
             Errors::DBDeleteError {table: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
-            Errors::DBUpdateError {table: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR
+            Errors::DBUpdateError {table: _, value: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
+            Errors::EntryAlreadyExists {id: _} => StatusCode::CONFLICT,
+            Errors::Unknown {e: _} => StatusCode::INTERNAL_SERVER_ERROR
         }
     }
 }
@@ -89,6 +98,8 @@ pub trait LogAndReturn<T> {
     fn db_log_and_return(self, logger: &Logger) -> Result<T, Errors>;
 
     fn runtime_log_and_return_anyhow(self, logger: &Logger) -> Result<T, anyhow::Error>;
+
+    fn runtime_log(self, logger: &Logger) -> Result<T, Errors>;
 }
 
 impl<T> LogAndReturn<T> for Result<T, Errors> {
@@ -110,6 +121,13 @@ impl<T> LogAndReturn<T> for Result<T, Errors> {
         self.map_err(|e| {
             logger.runtime_log(&e.to_string(), LoggerMode::Warn);
             anyhow::Error::new(e)
+        })
+    }
+
+    fn runtime_log(self, logger: &Logger) -> Result<T, Errors> {
+        self.map_err(|e| {
+            logger.runtime_log(&e.to_string(), LoggerMode::Warn);
+            e
         })
     }
 }

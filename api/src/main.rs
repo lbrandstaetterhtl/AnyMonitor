@@ -14,7 +14,7 @@ use std::time::Instant;
 use sysinfo::System;
 use tokio_util::sync::CancellationToken;
 use crate::db::Db;
-use crate::errors::LogAndReturn;
+use crate::errors::{LogAndReturn};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -57,6 +57,16 @@ async fn main() -> anyhow::Result<()> {
 
     axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown_signal(state.clone())).await?;
 
+    for (id, handle) in state.get_all_handles().runtime_log_and_return_anyhow(&state.logger)? {
+        match tokio::time::timeout(std::time::Duration::from_secs(5), handle).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(code))) => state.logger.runtime_log(&format!("loop {id} ended with error {code}"), LoggerMode::Warn),
+            Ok(Err(e)) if e.is_panic() => state.logger.runtime_log(&format!("loop {id} panicked"), LoggerMode::Error),
+            Ok(Err(_)) => {}
+            Err(_) => state.logger.runtime_log(&format!("loop {id} did not stop within 5s"), LoggerMode::Warn),
+        }
+    }
+
     state.logger.runtime_log("Server is shut down!", LoggerMode::Info);
     
     Ok(())
@@ -91,6 +101,9 @@ async fn shutdown_signal(state: AppState) {
         _ = terminate => {},
     }
 
-    let _ = state.logger.runtime_log(format!("shutdown signal received, stopping running loops | count: {}", state.running_loops.lock().unwrap().len()).as_str(), LoggerMode::Info);
+    let loop_count = state.running_loops.lock().map(|v| v.len()).unwrap_or(0);
+
+    state.logger.runtime_log(&format!("shutdown signal received, stopping running loops | count: {}", loop_count), LoggerMode::Info);
+
     state.shutdown.cancel();
 }

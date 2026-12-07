@@ -45,6 +45,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sqlx",
+ "subtle",
  "surge-ping",
  "sysinfo",
  "thiserror",

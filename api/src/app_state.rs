@@ -14,6 +14,7 @@ use sysinfo::System;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use sha2::{Digest, Sha256};
+use tokio::task::JoinHandle;
 use crate::db::Db;
 
 #[derive(Clone)]
@@ -30,19 +31,25 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub async fn start_monitor(&self, requester: Ipv4Addr, interval_sec: u64, timeout: Duration, logging: bool, strat: MonitorStrat) -> Result<Uuid, StatusCode> {
+    pub async fn start_monitor(&self, requester: Ipv4Addr, interval_sec: u64, timeout: Duration, logging: bool, strat: MonitorStrat) -> Result<Uuid, Errors> {
         let strat = match strat {
             MonitorStrat::Heartbeat { mac } => MonitorStrat::Heartbeat { mac: AppState::normalize_mac(&mac) },
+            MonitorStrat::Http { ip, path, port, https } => {
+                if !Self::valid_http_path(&path) {
+                    return Err(Errors::InvalidDataGiven)
+                }
+                MonitorStrat::Http { ip, path, port, https }
+            }
             other => other,
         };
 
         let id = match &strat {
-            MonitorStrat::Heartbeat { mac } => self.get_agent_with_mac(mac.clone()).runtime_log_and_return_status(&self.logger)?.id,
+            MonitorStrat::Heartbeat { mac } => self.get_agent_with_mac(mac.clone())?.id,
             _ => Uuid::new_v4(),
         };
 
         if self.get_entry(id).is_ok() {
-            return Err(StatusCode::CONFLICT)
+            return Err(Errors::EntryAlreadyExists {id})
         }
 
         let now = Local::now();
@@ -59,18 +66,18 @@ impl AppState {
             logging
         };
 
-        self.db.insert_monitor(entry.clone(), id).await.db_log_and_return(&self.logger).map_err(|e| e.to_status_code())?;
+        self.db.insert_monitor(entry.clone(), id).await.db_log_and_return(&self.logger)?;
 
         {
-            let mut map = self.monitor_entries.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            let mut map = self.monitor_entries.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
             map.insert(id, entry.clone());
         }
 
-        self.spawn_loop(id).runtime_log_and_return_status(&self.logger)?;
+        self.spawn_loop(id)?;
 
         let info = MonitorInfo::from_entry(id, &entry);
         if entry.logging {
-            self.logger.monitor_log(format!("monitor with id '{}' started successfully", id).as_str(), &entry.log_file, LoggerMode::Info);
+            self.logger.monitor_log(&format!("monitor with id '{}' started successfully", id), &entry.log_file, LoggerMode::Info);
             self.logger.monitor_log(info.to_json_string().as_str(), &entry.log_file, LoggerMode::Info);
         }
 
@@ -78,7 +85,7 @@ impl AppState {
     }
 
     pub fn get_entry(&self, id: Uuid) -> Result<MonitorEntry, Errors> {
-        let map = self.monitor_entries.lock().unwrap();
+        let map = self.monitor_entries.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
 
         let Some(entry) = map.get(&id) else {
             return Err(Errors::EntryNotFound { id });
@@ -89,7 +96,7 @@ impl AppState {
 
 
     pub fn get_loop_ct(&self, id: Uuid) -> Result<CancellationToken, Errors> {
-        let loops = self.running_loops.lock().unwrap();
+        let loops = self.running_loops.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
 
         let Some(running) = loops.iter().find(|l| l.id == id) else {
             return Err(Errors::LoopNotFound { id });
@@ -101,8 +108,8 @@ impl AppState {
     pub async fn stop_monitor(&self, id: Uuid) -> Result<(), Errors> {
         let entry = self.get_entry(id)?;
         {
-            let mut map = self.monitor_entries.lock().unwrap();
-            let mut loops = self.running_loops.lock().unwrap();
+            let mut map = self.monitor_entries.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+            let mut loops = self.running_loops.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
 
             if map.remove(&id).is_none() {
                 return Err(Errors::EntryNotFound { id });
@@ -116,7 +123,7 @@ impl AppState {
         self.db.delete_monitor(id).await.db_log_and_return(&self.logger)?;
 
         if entry.logging {
-            self.logger.monitor_log(format!("monitor with id {} was stopped and removed", id).as_str(), &entry.log_file, LoggerMode::Info);
+            self.logger.monitor_log(&format!("monitor with id {} was stopped and removed", id), &entry.log_file, LoggerMode::Info);
 
             match entry.strategy {
                 MonitorStrat::Heartbeat { mac } => {
@@ -137,63 +144,74 @@ impl AppState {
     }
 
     pub async fn pause_monitor(&self, id: Uuid) -> Result<(), Errors> {
-        let entry = {
-            let mut map = self.monitor_entries.lock().unwrap();
-            let mut loops = self.running_loops.lock().unwrap();
+        let entry = self.get_entry(id)?;
 
-            let Some(entry) = map.get_mut(&id) else {
-                return Err(Errors::EntryNotFound { id });
-            };
+        if entry.paused {
+            return Err(Errors::AlreadyPaused { id });
+        }
 
-            if entry.paused {
-                return Err(Errors::AlreadyPaused { id });
-            }
-            let Some(index) = loops.iter().position(|l| l.id == id) else {
+        {
+            let loops = self.running_loops.lock().map_err(|e| Errors::Unknown { e: e.to_string() })?;
+            if !loops.iter().any(|l| l.id == id) {
                 return Err(Errors::LoopNotFound { id });
-            };
-
-            loops.remove(index).ct.cancel();
-            entry.set_paused(true);
-            entry.clone()
-        };
+            }
+        }
 
         self.db.set_paused(id, true).await.db_log_and_return(&self.logger)?;
 
-        if entry.logging {
-            self.logger.monitor_log(format!("monitor with id {} was paused", id).as_str(), &entry.log_file, LoggerMode::Info);
+        {
+            let mut map = self.monitor_entries.lock().map_err(|e| Errors::Unknown { e: e.to_string() })?;
+
+            let entry = map.get_mut(&id).ok_or(Errors::EntryNotFound { id })?;
+
+            entry.set_paused(true);
+
+            let mut loops = self.running_loops.lock().map_err(|e| Errors::Unknown { e: e.to_string() })?;
+
+            if let Some(index) = loops.iter().position(|l| l.id == id) {
+                loops.remove(index).ct.cancel();
+            }
         }
+
+         if entry.logging {
+            self.logger.monitor_log(&format!("monitor with id {} was paused", id), &entry.log_file, LoggerMode::Info);
+         }
 
         Ok(())
     }
 
     pub async fn resume_monitor(&self, id: Uuid) -> Result<(), Errors> {
-        {
-            let mut map = self.monitor_entries.lock().unwrap();
+        let entry = self.get_entry(id)?;
 
-            let Some(entry) = map.get_mut(&id) else {
-                return Err(Errors::EntryNotFound { id });
-            };
+        if !entry.paused {
+            return Err(Errors::NotPaused { id });
+        }
+
+        self.db.set_paused(id, false).await.db_log_and_return(&self.logger)?;
+
+        {
+            let mut map = self.monitor_entries.lock().map_err(|e| Errors::Unknown { e: e.to_string() })?;
+
+            let entry = map.get_mut(&id).ok_or(Errors::EntryNotFound { id })?;
 
             if !entry.paused {
                 return Err(Errors::NotPaused { id });
             }
 
             entry.set_paused(false);
-
-            if entry.logging {
-                self.logger.monitor_log(format!("monitor with id {} was resumed", id).as_str(), &entry.log_file, LoggerMode::Info);
-            }
         }
 
-        self.db.set_paused(id, false).await.db_log_and_return(&self.logger)?;
-
         self.spawn_loop(id)?;
+
+        if entry.logging {
+            self.logger.monitor_log(&format!("monitor with id {} was resumed", id), &entry.log_file, LoggerMode::Info);
+        }
         Ok(())
     }
 
     fn spawn_loop(&self, id: Uuid, ) -> Result<(), Errors> {
         let strategy = self.get_entry(id)?.strategy;
-        let mut loops = self.running_loops.lock().unwrap();
+        let mut loops = self.running_loops.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
         let ct = self.shutdown.child_token();
         let handle = tokio::spawn(strategy.clone().run_loop(id, self.clone()));
         loops.push(Loop { id, handle, ct });
@@ -219,12 +237,14 @@ impl AppState {
     }
 
     pub fn get_agent_with_id(&self, id: Uuid) -> Result<Agent, Errors> {
-        Ok(self.agents.lock().unwrap().iter().find(|a| a.id == id).ok_or(Errors::AgentNotFound { id })?.clone())
+        Ok(self.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?
+            .iter().find(|a| a.id == id).ok_or(Errors::AgentNotFound { id })?.clone())
     }
 
     pub fn get_agent_with_mac(&self, mac: String) -> Result<Agent, Errors> {
         let mac = AppState::normalize_mac(mac.as_str());
-        Ok(self.agents.lock().unwrap().iter().find(|a| a.mac == mac).ok_or(Errors::AgentMacNotFound { mac })?.clone())
+        Ok(self.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?
+            .iter().find(|a| a.mac == mac).ok_or(Errors::AgentMacNotFound { mac })?.clone())
     }
 
     pub fn hash_token(token: &str) -> [u8; 32] {
@@ -236,14 +256,14 @@ impl AppState {
     }
 
     pub fn restore_db_monitors(&self) -> Result<(), Errors> {
-        let to_start: Vec<Uuid> = self.monitor_entries.lock().unwrap()
+        let to_start: Vec<Uuid> = self.monitor_entries.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?
             .iter()
             .filter(|(_, e)| !e.paused)
             .map(|(id, _)| *id)
             .collect();
 
         for id in &to_start {
-            self.spawn_loop(*id).map_err(|e| e)?;
+            self.spawn_loop(*id)?;
         }
 
         self.logger.runtime_log(&format!("restored {} monitors from database", to_start.len()), LoggerMode::Info);
@@ -253,10 +273,10 @@ impl AppState {
 
     pub async fn register_agent(&self, hostname: String, mac: String, token: [u8; 32]) -> Result<Uuid, Errors> {
         {
-            let agents = self.agents.lock().unwrap();
+            let agents = self.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
 
             if agents.iter().any(|a| a.mac == mac) {
-                return Err(Errors::AgentAlreadyExistsMAC { mac });
+                return Err(Errors::AgentAlreadyExists { mac });
             }
         }
 
@@ -265,7 +285,7 @@ impl AppState {
 
         self.db.insert_agent(agent.clone()).await.db_log_and_return(&self.logger)?;
 
-        self.agents.lock().unwrap().push(agent);
+        self.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?.push(agent);
 
         self.logger.runtime_log(&format!("agent {id} registered"), LoggerMode::Info);
 
@@ -276,7 +296,7 @@ impl AppState {
         self.db.delete_agent(id).await.db_log_and_return(&self.logger)?;
 
         {
-            let mut agents = self.agents.lock().unwrap();
+            let mut agents = self.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
             if let Some(index) = agents.iter().position(|a| a.id == id) {
                 agents.remove(index);
             }
@@ -293,4 +313,20 @@ impl AppState {
             }
         }
     }
+
+    pub fn get_all_handles(&self) -> Result<Vec<(Uuid, JoinHandle<Result<(), StatusCode>>)>, Errors>{
+        let handles: Vec<_> = {
+            let mut loops = self.running_loops.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+            loops.drain(..).map(|l| (l.id, l.handle)).collect()
+        };
+
+        Ok(handles)
+    }
+    pub fn valid_http_path(path: &str) -> bool {
+        path.starts_with('/')
+            && !path.starts_with("//")
+            && path.len() <= 255
+            && path.chars().all(|c| c.is_ascii_graphic())
+    }
+
 }

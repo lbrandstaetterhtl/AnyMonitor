@@ -1,6 +1,8 @@
 ﻿use crate::monitor::MonitorStrat;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use crate::app_state::AppState;
+use crate::errors::Errors;
 
 #[derive(Serialize, Deserialize)]
 pub struct MonitorReq {
@@ -10,11 +12,53 @@ pub struct MonitorReq {
     pub logging: bool
 }
 
+pub trait CheckReq {
+    fn check_req(&self) -> Result<(), Errors>;
+}
+
+impl CheckReq for MonitorReq {
+    fn check_req(&self) -> Result<(), Errors> {
+        if self.timeout_ms < 100 || self.timeout_ms > 15000 {
+            return Err(Errors::InvalidDataGiven);
+        }
+
+        if self.interval_sec < 5 || self.interval_sec > 3600 {
+            return Err(Errors::InvalidDataGiven)
+        }
+
+        if let MonitorStrat::Heartbeat {mac} = &self.strategy {
+            if AppState::normalize_mac(mac).len() != 12{
+                return Err(Errors::InvalidDataGiven)
+            }
+        }
+
+        Ok(())
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct AgentReq {
     pub token: String,
     pub hostname: String,
     pub mac: String
+}
+
+impl CheckReq for AgentReq {
+    fn check_req(&self) -> Result<(), Errors> {
+        if self.hostname.len() > 50 {
+            return Err(Errors::InvalidDataGiven)
+        }
+
+        if AppState::normalize_mac(&self.mac).len() != 12{
+            return Err(Errors::InvalidDataGiven)
+        }
+
+        if self.token.len() > 100 || self.token.len() < 32 {
+            return Err(Errors::InvalidDataGiven)
+        }
+
+        Ok(())
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -23,4 +67,18 @@ pub struct HeartBeatReq {
     pub agent_version: String,
     pub id: Uuid,
     pub mac: String
+}
+
+impl CheckReq for HeartBeatReq {
+    fn check_req(&self) -> Result<(), Errors> {
+        if AppState::normalize_mac(&self.mac).len() != 12{
+            return Err(Errors::InvalidDataGiven)
+        }
+
+        if self.agent_version.len() > 10 {
+            return Err(Errors::InvalidDataGiven)
+        }
+
+        Ok(())
+    }
 }
