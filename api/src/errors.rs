@@ -1,5 +1,8 @@
 ﻿use std::net::IpAddr;
+use axum::Json;
+use axum::response::{IntoResponse, Response};
 use reqwest::StatusCode;
+use serde_json::json;
 use uuid::Uuid;
 use thiserror::Error;
 
@@ -60,8 +63,13 @@ pub enum Errors {
     EntryAlreadyExists {id: Uuid},
 
     #[error("unknown error occurred (Error: {e})")]
-    Unknown {e: String}
+    Unknown {e: String},
 
+    #[error("heartbeat rejected because {specification}")]
+    HeartbeatRejected { specification: String },
+
+    #[error("log file not found for id '{id}'")]
+    LogFileNotFound { id: Uuid },
 }
 
 impl Errors {
@@ -85,28 +93,47 @@ impl Errors {
             Errors::DBDeleteError {table: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
             Errors::DBUpdateError {table: _, value: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
             Errors::EntryAlreadyExists {id: _} => StatusCode::CONFLICT,
-            Errors::Unknown {e: _} => StatusCode::INTERNAL_SERVER_ERROR
+            Errors::Unknown {e: _} => StatusCode::INTERNAL_SERVER_ERROR,
+            Errors::HeartbeatRejected {specification: _} => StatusCode::NOT_ACCEPTABLE,
+            Errors::LogFileNotFound {id: _} => StatusCode::NOT_FOUND,
         }
+    }
+
+    pub fn client_message(&self) -> String {
+        match self {
+            Errors::DBLoadTableError { .. }
+            | Errors::DBLoadRowError { .. }
+            | Errors::DBInsertError { .. }
+            | Errors::DBDeleteError { .. }
+            | Errors::DBUpdateError { .. }
+            | Errors::Unknown { .. } => "internal server error".to_string(),
+            _ => self.to_string(),
+        }
+    }
+}
+
+impl IntoResponse for Errors {
+    fn into_response(self) -> Response {
+        let status = self.to_status_code();
+        let body = Json(json!({
+            "error": self.client_message()
+        }));
+        (status, body).into_response()
     }
 }
 
 use helpers::logger::{Logger, LoggerMode};
 
 pub trait LogAndReturn<T> {
-    fn runtime_log_and_return_status(self, logger: &Logger) -> Result<T, StatusCode>;
 
     fn db_log_and_return(self, logger: &Logger) -> Result<T, Errors>;
 
     fn runtime_log_and_return_anyhow(self, logger: &Logger) -> Result<T, anyhow::Error>;
+
+    fn runtime_log_and_return(self, logger: &Logger) -> Result<T, Errors>;
 }
 
 impl<T> LogAndReturn<T> for Result<T, Errors> {
-    fn runtime_log_and_return_status(self, logger: &Logger) -> Result<T, StatusCode> {
-        self.map_err(|e| {
-            logger.runtime_log(&e.to_string(), LoggerMode::Warn);
-            e.to_status_code()
-        })
-    }
 
     fn db_log_and_return(self, logger: &Logger) -> Result<T, Errors> {
         self.map_err(|e| {
@@ -119,6 +146,13 @@ impl<T> LogAndReturn<T> for Result<T, Errors> {
         self.map_err(|e| {
             logger.runtime_log(&e.to_string(), LoggerMode::Warn);
             anyhow::Error::new(e)
+        })
+    }
+
+    fn runtime_log_and_return(self, logger: &Logger) -> Result<T, Errors> {
+        self.map_err(|e| {
+            logger.db_log(&e.to_string(), LoggerMode::Warn);
+            e
         })
     }
 }

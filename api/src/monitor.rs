@@ -3,7 +3,6 @@ use std::future::Future;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
-use axum::http::StatusCode;
 use chrono::{DateTime, Local, TimeDelta};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -19,7 +18,7 @@ use crate::errors::{Errors, LogAndReturn};
 const HISTORY_LIMIT: usize = 100;
 
 pub trait StratToLoop {
-    fn run_loop(self, id: Uuid, state: AppState) -> impl Future<Output = Result<(), StatusCode>> + Send;
+    fn run_loop(self, id: Uuid, state: AppState) -> impl Future<Output = Result<(), Errors>> + Send;
 }
 
 pub trait RecordResult {
@@ -103,7 +102,7 @@ pub enum HttpError {
 }
 
 impl StratToLoop for MonitorStrat {
-    fn run_loop(self, id: Uuid, state: AppState) -> impl Future<Output = Result<(), StatusCode>> + Send {
+    fn run_loop(self, id: Uuid, state: AppState) -> impl Future<Output = Result<(), Errors>> + Send {
         let strat = self.clone();
 
         async move {
@@ -425,13 +424,13 @@ async fn check_heartbeat(id: Uuid, state: AppState, timeout: Duration, interval:
 pub struct Loop {
     pub id: Uuid,
     pub ct: CancellationToken,
-    pub handle: JoinHandle<Result<(), StatusCode>>
+    pub handle: JoinHandle<Result<(), Errors>>
 }
 impl Loop {
-    pub async fn icmp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr) -> Result<(), StatusCode>{
-        let entry = state.get_entry(*id).runtime_log_and_return_status(&state.logger)?;
+    pub async fn icmp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr) -> Result<(), Errors>{
+        let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
         let mut ticker = entry.get_ticker();
-        let ct = state.get_loop_ct(*id).runtime_log_and_return_status(&state.logger)?;
+        let ct = state.get_loop_ct(*id).runtime_log_and_return(&state.logger)?;
 
         let timeout = entry.timeout;
 
@@ -440,16 +439,17 @@ impl Loop {
                 _ = ct.cancelled() => return Ok(()),
                 _ = ticker.tick() => {
                     let result = full_icmp_check(ip, timeout, state.clone(), entry.clone()).await;
-                    result.record_result(state.clone(), *id).runtime_log_and_return_status(&state.logger)?
+
+                    result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
                 }
             }
         }
     }
 
-    pub async fn tcp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr, port: u16) -> Result<(), StatusCode> {
-        let entry = state.get_entry(*id).runtime_log_and_return_status(&state.logger)?;
+    pub async fn tcp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr, port: u16) -> Result<(), Errors> {
+        let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
         let mut ticker = entry.get_ticker();
-        let ct = state.get_loop_ct(*id).runtime_log_and_return_status(&state.logger)?;
+        let ct = state.get_loop_ct(*id).runtime_log_and_return(&state.logger)?;
 
         let timeout = entry.timeout;
 
@@ -458,17 +458,17 @@ impl Loop {
                 _ = ct.cancelled() => return Ok(()),
                 _ = ticker.tick() => {
                     let result = full_tcp_check(ip, port, state.clone(), entry.clone(), timeout).await;
-                    result.record_result(state.clone(), *id).runtime_log_and_return_status(&state.logger)?
+
+                    result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
                 }
             }
         }
     }
 
-    pub async fn http_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr, port: u16, path: String, https: bool) -> Result<(), StatusCode> {
-        let entry = state.get_entry(*id).runtime_log_and_return_status(&state.logger)?;
+    pub async fn http_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr, port: u16, path: String, https: bool) -> Result<(), Errors> {
+        let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
         let mut ticker = entry.get_ticker();
-
-        let ct = state.get_loop_ct(*id).runtime_log_and_return_status(&state.logger)?;
+        let ct = state.get_loop_ct(*id).runtime_log_and_return(&state.logger)?;
 
         let timeout = entry.timeout;
 
@@ -477,24 +477,24 @@ impl Loop {
             .user_agent("AnyMonitor/0.1")
             .build()
             .map_err(|e| Errors::Unknown { e: e.to_string() })
-            .runtime_log_and_return_status(&state.logger)?;
+            .runtime_log_and_return(&state.logger)?;
 
         loop {
             tokio::select! {
                 _ = ct.cancelled() => return Ok(()),
                 _ = ticker.tick() => {
                     let result = full_http_check(&client, ip, port, path.as_str(), https, state.clone(), entry.clone(), timeout).await;
-                    result.record_result(state.clone(), *id).runtime_log_and_return_status(&state.logger)?
+
+                    result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
                 }
             }
         }
     }
 
-    pub async fn heartbeat_loop(state: &AppState, id: &Uuid) -> Result<(), StatusCode> {
-        let entry = state.get_entry(*id).runtime_log_and_return_status(&state.logger)?;
+    pub async fn heartbeat_loop(state: &AppState, id: &Uuid) -> Result<(), Errors> {
+        let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
         let mut ticker = entry.get_ticker();
-
-        let ct = state.get_loop_ct(*id).runtime_log_and_return_status(&state.logger)?;
+        let ct = state.get_loop_ct(*id).runtime_log_and_return(&state.logger)?;
 
         let timeout = entry.timeout;
 
@@ -506,7 +506,7 @@ impl Loop {
                 _ = ticker.tick() => {
                     let result = check_heartbeat(*id, state.clone(), timeout, entry.interval_sec, entry.clone()).await;
 
-                    result.record_result(state.clone(), *id).runtime_log_and_return_status(&state.logger)?
+                    result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
                 }
             }
         }

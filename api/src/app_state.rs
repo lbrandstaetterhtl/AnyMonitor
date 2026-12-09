@@ -1,7 +1,6 @@
 ﻿use crate::errors::{Errors, LogAndReturn};
 use crate::monitor::{Agent, JsonString, Loop, MonitorInfo, MonitorStrat, StratToLoop};
 use crate::monitor::{MonitorEntry};
-use axum::http::StatusCode;
 use helpers::config::Config;
 use helpers::logger::{Logger, LoggerMode};
 use std::collections::{HashMap, VecDeque};
@@ -237,14 +236,22 @@ impl AppState {
     }
 
     pub fn get_agent_with_id(&self, id: Uuid) -> Result<Agent, Errors> {
-        Ok(self.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?
-            .iter().find(|a| a.id == id).ok_or(Errors::AgentNotFound { id })?.clone())
+        Ok(self.agents.lock()
+            .map_err(|e| Errors::Unknown {e: e.to_string()})?
+            .iter()
+            .find(|a| a.id == id)
+            .ok_or(Errors::AgentNotFound { id })?
+            .clone())
     }
 
     pub fn get_agent_with_mac(&self, mac: String) -> Result<Agent, Errors> {
         let mac = AppState::normalize_mac(mac.as_str());
-        Ok(self.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?
-            .iter().find(|a| a.mac == mac).ok_or(Errors::AgentMacNotFound { mac })?.clone())
+        Ok(self.agents.lock()
+            .map_err(|e| Errors::Unknown {e: e.to_string()})?
+            .iter()
+            .find(|a| a.mac == mac)
+            .ok_or(Errors::AgentMacNotFound { mac })?
+            .clone())
     }
 
     pub fn hash_token(token: &str) -> [u8; 32] {
@@ -314,7 +321,7 @@ impl AppState {
         }
     }
 
-    pub fn get_all_handles(&self) -> Result<Vec<(Uuid, JoinHandle<Result<(), StatusCode>>)>, Errors>{
+    pub fn get_all_handles(&self) -> Result<Vec<(Uuid, JoinHandle<Result<(), Errors>>)>, Errors>{
         let handles: Vec<_> = {
             let mut loops = self.running_loops.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
             loops.drain(..).map(|l| (l.id, l.handle)).collect()
