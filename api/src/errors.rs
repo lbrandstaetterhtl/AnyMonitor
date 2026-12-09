@@ -151,7 +151,7 @@ impl<T> LogAndReturn<T> for Result<T, Errors> {
 
     fn runtime_log_and_return(self, logger: &Logger) -> Result<T, Errors> {
         self.map_err(|e| {
-            logger.db_log(&e.to_string(), LoggerMode::Warn);
+            logger.runtime_log(&e.to_string(), LoggerMode::Warn);
             e
         })
     }
