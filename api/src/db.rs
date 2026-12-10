@@ -126,6 +126,7 @@ impl Db {
 
         match result {
             Ok(_) => Ok(()),
+            Err(e) if is_unique_violation(&e) => Err(Errors::AgentAlreadyExists {mac: agent.mac}),
             Err(e) => Err(Errors::DBInsertError {table: "agents".to_string(), e: e.to_string()})
         }
     }
@@ -146,6 +147,7 @@ impl Db {
 
         match result {
             Ok(_) => Ok(()),
+            Err(e) if is_unique_violation(&e) => Err(Errors::EntryAlreadyExists {id}),
             Err(e) => Err(Errors::DBInsertError {table: "monitors".to_string(), e: e.to_string()})
         }
     }
@@ -180,4 +182,8 @@ impl Db {
             Err(e) => Err(Errors::DBDeleteError {table: "agents".to_string(), e: e.to_string()})
         }
     }
+}
+
+fn is_unique_violation(e: &sqlx::Error) -> bool {
+    e.as_database_error().map(|d| d.is_unique_violation()).unwrap_or(false)
 }
