@@ -109,6 +109,7 @@
   <form id="agentForm">
     <input id="agentHost" placeholder="Hostname" maxlength="50" required>
     <input id="agentMac" placeholder="MAC, z.B. aa:bb:cc:dd:ee:ff" required>
+    <input id="agentIp" placeholder="IP des Agents" value="127.0.0.1" required style="width: 120px">
     <button>Registrieren</button>
   </form>
   <div id="agentResult" hidden>
@@ -354,6 +355,20 @@
     return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
+  // vollständiger Heartbeat-Body, wie der Server ihn seit a76f908 verlangt
+  function heartbeatPayload(id, mac, overrides = {}) {
+    return {
+      id,
+      mac,
+      uptime: 3600,
+      agent_version: "ui-test",
+      last_update: new Date(Date.now() - 86400000).toISOString(),
+      pending_reboot: false,
+      logged_in_user: "ui",
+      ...overrides,
+    };
+  }
+
   const ms = (v) => (v != null ? `${v.toFixed(2)} ms` : "–");
   const sleep = (t) => new Promise((resolve) => setTimeout(resolve, t));
 
@@ -512,7 +527,7 @@
 
   let lastAgent = null; // { id, token, mac } des zuletzt hier registrierten Agents
 
-  // 1. Agent registrieren: {token, hostname, mac} → Agent-id
+  // 1. Agent registrieren: {token, hostname, mac, ip_address} → Agent-id
   $("agentForm").onsubmit = (e) => {
     e.preventDefault();
     run(async () => {
@@ -523,6 +538,7 @@
         token,
         hostname: $("agentHost").value.trim(),
         mac,
+        ip_address: $("agentIp").value.trim(),
       });
 
       lastAgent = { id: res.id, token, mac };
@@ -552,12 +568,12 @@
     });
   };
 
-  // 3. Heartbeat wie ein Agent schicken: {id, uptime, agent_version, mac} + x-agent-token + x-api-key
+  // 3. Heartbeat wie ein Agent schicken: siehe heartbeatPayload() + x-agent-token + x-api-key
   $("btnBeat").onclick = async () => {
     if (!lastAgent) return;
     const res = await raw("POST", "/agent/heartbeat", {
       agentToken: lastAgent.token,
-      body: JSON.stringify({ id: lastAgent.id, uptime: 3600, agent_version: "ui", mac: lastAgent.mac }),
+      body: JSON.stringify(heartbeatPayload(lastAgent.id, lastAgent.mac, { agent_version: "ui" })),
     });
     $("beatResult").textContent = `${res.status} ${errorText(res.text)}`;
     $("beatResult").className = res.status >= 200 && res.status < 300 ? "ok" : "bad";
@@ -621,7 +637,7 @@
     icmp: [["Zeit"], ["Status"], ["Antworten", "r"], ["Verlust", "r"], ["Ø RTT", "r"], ["Fehler"]],
     tcp: [["Zeit"], ["Status"], ["Port", "r"], ["Zustand"], ["Verbindung", "r"], ["Fehler"]],
     http: [["Zeit"], ["Status"], ["HTTP", "r"], ["Antwortzeit", "r"], ["URL"], ["Fehler"]],
-    heartbeat: [["Zeit"], ["Status"], ["Uptime Agent", "r"], ["Agent-Version"]],
+    heartbeat: [["Zeit"], ["Status"], ["Uptime Agent", "r"], ["Agent-Version"], ["Letztes Update"], ["Neustart nötig"], ["Benutzer"]],
   };
 
   function renderHistoryHead(kind) {
@@ -646,7 +662,7 @@
     tbody.replaceChildren();
 
     if (!history.length) {
-      cell(tbody.insertRow(), "Noch keine Ergebnisse.", "muted").colSpan = 6;
+      cell(tbody.insertRow(), "Noch keine Ergebnisse.", "muted").colSpan = 7;
       return;
     }
 
@@ -661,6 +677,11 @@
       if (kind === "heartbeat") {
         cell(tr, formatUptime(data.beat?.uptime_sec), "r");
         cell(tr, data.beat?.agent_version ?? "–", data.beat?.agent_version ? "" : "muted");
+        const lu = data.beat?.last_update;
+        cell(tr, lu ? new Date(lu).toLocaleString() : "–", lu ? "" : "muted");
+        const pr = data.beat?.pending_reboot;
+        cell(tr, pr == null ? "–" : pr ? "ja" : "nein", pr == null ? "muted" : pr ? "bad" : "");
+        cell(tr, data.beat?.logged_in_user ?? "–", data.beat?.logged_in_user ? "" : "muted");
       } else if (kind === "tcp") {
         const ps = portState(data.state);
         cell(tr, data.port, "r");
@@ -780,14 +801,21 @@
   const randomMac = () => randomHex(6).match(/../g).join(":");
 
   const registerBody = (overrides = {}) =>
-          JSON.stringify({ token: randomHex(16), hostname: "test-" + randomHex(4), mac: randomMac(), ...overrides });
+          JSON.stringify({ token: randomHex(16), hostname: "test-" + randomHex(4), mac: randomMac(), ip_address: "127.0.0.1", ...overrides });
 
   const heartbeatStart = (mac) => startBody({ strategy: { heartbeat: { mac } } });
 
-  const beatBody = (id, mac) => JSON.stringify({ id, uptime: 3600, agent_version: "ui-test", mac });
+  const beatBody = (id, mac, overrides) => JSON.stringify(heartbeatPayload(id, mac, overrides));
+
+  // Heartbeat-Body ohne das angegebene Feld
+  const beatBodyWithout = (id, mac, field) => {
+    const body = heartbeatPayload(id, mac);
+    delete body[field];
+    return JSON.stringify(body);
+  };
 
   // Heartbeat mit Agent-Token und API-Key (wie der Server es seit c81fcac verlangt)
-  const sendBeat = (id, agentToken, mac) => raw("POST", "/agent/heartbeat", { agentToken, body: beatBody(id, mac) });
+  const sendBeat = (id, agentToken, mac, overrides) => raw("POST", "/agent/heartbeat", { agentToken, body: beatBody(id, mac, overrides) });
 
   // Agent löschen mit Agent-Token und API-Key; Antwort {"message": ...}
   const deleteAgent = (id, agentToken) => raw("DELETE", `/agent/delete/${id}`, { agentToken });
@@ -915,6 +943,31 @@
     { name: "Agent registrieren: ungültige MAC (\"xyz\")", expect: 400, run: () => registerExpectFail({ mac: "xyz" }) },
     { name: "Agent registrieren: MAC als Dezimalzahl (alter Agent)", expect: 400, run: () => registerExpectFail({ mac: "159052694036868" }) },
     {
+      name: "Agent registrieren: ip_address fehlt",
+      expect: 422,
+      run: async () => {
+        const body = JSON.parse(registerBody());
+        delete body.ip_address;
+        const res = await register({ body: JSON.stringify(body) });
+        const id = parseJson(res.text)?.id;
+        if (id) await deleteAgent(id, body.token);
+        return res;
+      },
+    },
+    { name: "Agent registrieren: ip_address ungültig (\"999.1.1.1\")", expect: 422, run: () => registerExpectFail({ ip_address: "999.1.1.1" }) },
+    { name: "Agent registrieren: ip_address als Hostname", expect: 422, run: () => registerExpectFail({ ip_address: "localhost" }) },
+    {
+      name: "Agent registrieren: ip_address IPv6 (\"::1\")",
+      expect: 200,
+      run: async () => {
+        const body = JSON.parse(registerBody({ ip_address: "::1" }));
+        const res = await register({ body: JSON.stringify(body) });
+        const id = parseJson(res.text)?.id;
+        if (id) await deleteAgent(id, body.token);
+        return res;
+      },
+    },
+    {
       name: "Test-Agent: gleicher Hostname, andere MAC",
       expect: 200,
       run: () => withAgent(async ({ hostname }) => {
@@ -958,8 +1011,8 @@
     {
       name: "Heartbeat: MAC fehlt im Body",
       expect: 422,
-      run: () => withAgent(({ id, token }) =>
-              raw("POST", "/agent/heartbeat", { agentToken: token, body: JSON.stringify({ id, uptime: 1, agent_version: "x" }) })),
+      run: () => withAgent(({ id, token, mac }) =>
+              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBodyWithout(id, mac, "mac") })),
     },
     {
       name: "Test-Agent: Heartbeat ohne gestarteten Monitor",
@@ -990,7 +1043,48 @@
       name: "Test-Agent: Heartbeat mit agent_version über 10 Zeichen",
       expect: 400,
       run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { agentToken: token, body: JSON.stringify({ id, uptime: 1, agent_version: "x".repeat(11), mac }) })),
+              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBody(id, mac, { agent_version: "x".repeat(11) }) })),
+    },
+    {
+      name: "Test-Agent: Heartbeat ohne last_update",
+      expect: 422,
+      run: () => withAgent(({ id, token, mac }) =>
+              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBodyWithout(id, mac, "last_update") })),
+    },
+    {
+      name: "Test-Agent: Heartbeat ohne pending_reboot",
+      expect: 422,
+      run: () => withAgent(({ id, token, mac }) =>
+              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBodyWithout(id, mac, "pending_reboot") })),
+    },
+    {
+      name: "Test-Agent: Heartbeat ohne logged_in_user",
+      expect: 422,
+      run: () => withAgent(({ id, token, mac }) =>
+              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBodyWithout(id, mac, "logged_in_user") })),
+    },
+    {
+      name: "Test-Agent: last_update ohne Zeitzone",
+      expect: 422,
+      run: () => withAgent(({ id, token, mac }) =>
+              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBody(id, mac, { last_update: "2026-12-03T14:12:00" }) })),
+    },
+    {
+      name: "Test-Agent: last_update kein Datum (\"gestern\")",
+      expect: 422,
+      run: () => withAgent(({ id, token, mac }) =>
+              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBody(id, mac, { last_update: "gestern" }) })),
+    },
+    {
+      name: "Test-Agent: pending_reboot als Text (\"ja\")",
+      expect: 422,
+      run: () => withAgent(({ id, token, mac }) =>
+              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBody(id, mac, { pending_reboot: "ja" }) })),
+    },
+    {
+      name: "Test-Agent: Heartbeat mit leerem logged_in_user",
+      expect: 200,
+      run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac, { logged_in_user: "" })),
     },
     {
       name: "Test-Agent: Heartbeat an pausierten Monitor",
@@ -1001,11 +1095,15 @@
       }),
     },
     {
-      name: "Test-Agent: nach Heartbeat alive im Verlauf",
-      expect: "alive: true",
+      name: "Test-Agent: nach Heartbeat alive und neue Felder im Verlauf",
+      expect: "alive + Felder",
       pass: (res) => {
         const last = (parseJson(res.text)?.history ?? []).at(-1);
-        return res.status === 200 && unwrapResult(last).data?.alive === true;
+        const data = unwrapResult(last).data;
+        return res.status === 200 && data?.alive === true
+                && data.beat?.logged_in_user === "ui"
+                && data.beat?.pending_reboot === false
+                && typeof data.beat?.last_update === "string";
       },
       run: () => withAgent(async ({ id, token, mac }) => {
         await sendBeat(id, token, mac);
