@@ -857,6 +857,17 @@
     }
   }
 
+  // Schickt n Requests gleichzeitig und zählt die Statuscodes.
+  // Ergebnis: { status, text, counts }, status = 500, falls irgendeiner 500 war, sonst der häufigste Code
+  async function parallel(n, makeRequest) {
+    const results = await Promise.all(Array.from({ length: n }, (_, i) => makeRequest(i)));
+    const counts = {};
+    for (const r of results) counts[r.status] = (counts[r.status] ?? 0) + 1;
+    const text = Object.entries(counts).map(([code, c]) => `${c}× ${code}`).join(", ");
+    const status = counts[500] ? 500 : Number(Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0]);
+    return { status, text, counts, results };
+  }
+
   const scenarios = [
     // ---- API-Key ----
     { name: "Falscher API-Key", expect: 401, run: () => raw("GET", "/status", { key: "falsch" }) },
@@ -1180,6 +1191,42 @@
         const newId = parseJson(res.text)?.id;
         if (newId) await deleteAgent(newId, newToken);
         return res;
+      }, { monitor: false }),
+    },
+
+    // ---- Gleichzeitige Requests: Race zwischen Prüfung im RAM und INSERT in die DB ----
+    // Das Zeitfenster ist klein; deshalb bis zu 30 Runden mit je 6 Requests (Browser-Limit pro Host).
+    {
+      name: "Race: gleichzeitig registrieren, gleiche MAC (bis 30 Runden)",
+      expect: "nie 500",
+      pass: (res) => res.status !== 500,
+      run: async () => {
+        let last;
+        for (let round = 1; round <= 30; round++) {
+          const mac = randomMac();
+          const tokens = Array.from({ length: 6 }, () => randomHex(16));
+          last = await parallel(6, (i) => register({ body: registerBody({ mac, token: tokens[i] }) }));
+          for (let i = 0; i < last.results.length; i++) {
+            const id = parseJson(last.results[i].text)?.id;
+            if (id) await deleteAgent(id, tokens[i]);
+          }
+          if (last.counts[500]) return { ...last, text: `Runde ${round}: ${last.text}` };
+        }
+        return { ...last, text: `30 Runden ohne 500, letzte: ${last.text}` };
+      },
+    },
+    {
+      name: "Race: gleichzeitig Heartbeat-Monitor starten (bis 30 Runden)",
+      expect: "nie 500",
+      pass: (res) => res.status !== 500,
+      run: () => withAgent(async ({ id, mac }) => {
+        let last;
+        for (let round = 1; round <= 30; round++) {
+          last = await parallel(6, () => raw("POST", "/monitor/start", { body: heartbeatStart(mac) }));
+          await raw("DELETE", `/monitor/stop/${id}`);
+          if (last.counts[500]) return { ...last, text: `Runde ${round}: ${last.text}` };
+        }
+        return { ...last, text: `30 Runden ohne 500, letzte: ${last.text}` };
       }, { monitor: false }),
     },
 
