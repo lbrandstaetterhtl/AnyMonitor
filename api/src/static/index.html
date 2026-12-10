@@ -66,7 +66,6 @@
 
 <section>
   <h2>Server-Antworten <span class="muted">· neueste oben, Fehler aufgeklappt</span></h2>
-  <label><input id="showBackground" type="checkbox"> automatische Abfragen anzeigen</label>
   <button id="btnClearResponses" class="secondary">Leeren</button>
   <div id="responses"></div>
 </section>
@@ -78,7 +77,8 @@
 </section>
 
 <section>
-  <h2>Monitore <span class="muted">· aktualisiert alle 5 s</span></h2>
+  <h2>Monitore <span id="lastRefresh" class="muted">· noch nicht geladen</span></h2>
+  <p><button id="btnRefresh" class="secondary">Daten laden</button></p>
   <form id="startForm">
     <select id="strategy">
       <option value="icmp">ICMP</option>
@@ -91,8 +91,8 @@
     <label id="portLabel" hidden>Port <input id="port" type="number" min="1" max="65535" value="80" style="width: 80px"></label>
     <label id="pathLabel" hidden>Pfad <input id="path" value="/" style="width: 120px"></label>
     <label id="httpsLabel" hidden><input id="https" type="checkbox"> HTTPS</label>
-    <label>alle <input id="interval" type="number" min="5" value="5" style="width: 60px"> s</label>
-    <label>Timeout <input id="timeout" type="number" min="100" step="100" value="2000" style="width: 80px"> ms</label>
+    <label>alle <input id="interval" type="number" min="5" max="3600" value="5" style="width: 60px"> s</label>
+    <label>Timeout <input id="timeout" type="number" min="100" max="15000" step="100" value="2000" style="width: 80px"> ms</label>
     <label><input id="logging" type="checkbox" checked> Logging</label>
     <button>Monitor starten</button>
   </form>
@@ -107,7 +107,7 @@
 <section>
   <h2>Agent registrieren <span class="muted">· zum Testen auch ohne Agent-Programm</span></h2>
   <form id="agentForm">
-    <input id="agentHost" placeholder="Hostname" required>
+    <input id="agentHost" placeholder="Hostname" maxlength="50" required>
     <input id="agentMac" placeholder="MAC, z.B. aa:bb:cc:dd:ee:ff" required>
     <button>Registrieren</button>
   </form>
@@ -116,11 +116,12 @@
       Daten für den Agent. Das Token wird nur jetzt angezeigt, der Server speichert nur den Hash.
       Heartbeats werden erst angenommen, wenn ein Heartbeat-Monitor für diese MAC läuft.
       Heartbeat und Löschen brauchen den Agent-Token und den API-Key.
+      Ist der Monitor pausiert, lehnt der Server Heartbeats mit 406 ab.
     </p>
     <pre id="agentJson"></pre>
     <form id="agentMonitorForm">
-      <label>alle <input id="agentInterval" type="number" min="5" value="10" style="width: 60px"> s</label>
-      <label>Toleranz <input id="agentTimeout" type="number" min="100" step="100" value="5000" style="width: 80px"> ms</label>
+      <label>alle <input id="agentInterval" type="number" min="5" max="3600" value="10" style="width: 60px"> s</label>
+      <label>Toleranz <input id="agentTimeout" type="number" min="100" max="15000" step="100" value="5000" style="width: 80px"> ms</label>
       <label><input id="agentLogging" type="checkbox" checked> Logging</label>
       <button>Heartbeat-Monitor starten</button>
       <button type="button" id="btnBeat" class="secondary">Heartbeat von hier senden</button>
@@ -172,40 +173,45 @@
   };
 
   // Alle Requests laufen hier durch, damit jede Antwort im Bereich "Server-Antworten" landet.
-  // background = true: automatische Abfrage (alle 5 s), wird nur mit Häkchen angezeigt
-  async function send(method, path, { headers = {}, body, background = false } = {}) {
+  async function send(method, path, { headers = {}, body } = {}) {
     const t0 = performance.now();
     const elapsed = () => Math.round(performance.now() - t0);
 
     try {
       const res = await fetch(path, { method, headers, body });
       const text = await res.text();
-      logResponse({ method, path, status: res.status, text, ms: elapsed(), background });
+      logResponse({ method, path, status: res.status, text, ms: elapsed() });
       return { res, text };
     } catch (e) {
-      logResponse({ method, path, status: 0, text: "Keine Antwort: " + e.message, ms: elapsed(), background });
+      logResponse({ method, path, status: 0, text: "Keine Antwort: " + e.message, ms: elapsed() });
       throw e;
     }
   }
 
+  // Fehlertext aus der Antwort: Server schickt {"error": "..."}, Axum-Extractors Klartext
+  function errorText(text) {
+    return parseJson(text)?.error ?? text;
+  }
+
   function toError(res, text) {
-    const err = new Error(`${res.status} ${res.statusText}${text ? ": " + text : ""}`);
+    const reason = errorText(text);
+    const err = new Error(`${res.status} ${res.statusText}${reason ? ": " + reason : ""}`);
     err.status = res.status;
     return err;
   }
 
-  async function api(method, path, body, background = false) {
+  async function api(method, path, body) {
     const headers = { "x-api-key": $("key").value };
     if (body) headers["Content-Type"] = "application/json";
 
-    const { res, text } = await send(method, path, { headers, body: body && JSON.stringify(body), background });
+    const { res, text } = await send(method, path, { headers, body: body && JSON.stringify(body) });
     if (!res.ok) throw toError(res, text);
     return text ? JSON.parse(text) : null;
   }
 
   // wie api(), aber für Antworten, die Text und kein JSON sind (z. B. Log-Dateien)
-  async function apiText(path, background = false) {
-    const { res, text } = await send("GET", path, { headers: { "x-api-key": $("key").value }, background });
+  async function apiText(path) {
+    const { res, text } = await send("GET", path, { headers: { "x-api-key": $("key").value } });
     if (!res.ok) throw toError(res, text);
     return text;
   }
@@ -230,9 +236,7 @@
     return s;
   }
 
-  function logResponse({ method, path, status, text, ms, background }) {
-    if (background && !$("showBackground").checked) return;
-
+  function logResponse({ method, path, status, text, ms }) {
     const ok = status >= 200 && status < 300;
     const entry = document.createElement("details");
     const summary = document.createElement("summary");
@@ -243,7 +247,6 @@
             span(status === 0 ? "keine Antwort" : String(status), ok ? "ok" : "bad"),
             span(`${ms} ms`, "muted"),
     );
-    if (background) summary.append(span("auto", "muted"));
 
     const pre = document.createElement("pre");
     pre.textContent = formatBody(text);
@@ -263,7 +266,7 @@
       await action();
       $("msg").textContent = "";
     } catch (e) {
-      $("msg").textContent = e.status === 401 ? "API-Key fehlt oder ist falsch." : e.message;
+      $("msg").textContent = e.status === 401 ? `API-Key fehlt oder ist falsch. (${e.message})` : e.message;
     }
   }
 
@@ -381,17 +384,19 @@
   let monitors = [];
   let selectedId = null;
 
-  async function refresh(background = false) {
+  // lädt Monitorliste und, falls einer ausgewählt ist, dessen Verlauf und Log
+  async function refresh() {
     if (!$("key").value) return;
 
-    const { infos } = await api("GET", "/monitor/info/all", null, background);
+    const { infos } = await api("GET", "/monitor/info/all");
     monitors = infos;
     renderMonitors();
+    $("lastRefresh").textContent = `· geladen um ${new Date().toLocaleTimeString()}`;
 
     if (selectedId) {
       if (monitors.some((m) => m.id === selectedId)) {
-        await loadHistory(background);
-        await loadLog(background);
+        await loadHistory();
+        await loadLog();
       } else {
         select(null);
       }
@@ -554,7 +559,7 @@
       agentToken: lastAgent.token,
       body: JSON.stringify({ id: lastAgent.id, uptime: 3600, agent_version: "ui", mac: lastAgent.mac }),
     });
-    $("beatResult").textContent = `${res.status} ${res.text}`;
+    $("beatResult").textContent = `${res.status} ${errorText(res.text)}`;
     $("beatResult").className = res.status >= 200 && res.status < 300 ? "ok" : "bad";
     run(refresh);
   };
@@ -565,7 +570,7 @@
     if (!lastAgent) return;
     if (!confirm(`Agent ${lastAgent.id} löschen?`)) return;
     const res = await deleteAgent(lastAgent.id, lastAgent.token);
-    $("beatResult").textContent = `${res.status} ${res.text}`;
+    $("beatResult").textContent = `${res.status} ${errorText(res.text)}`;
     $("beatResult").className = res.status >= 200 && res.status < 300 ? "ok" : "bad";
     if (res.status >= 200 && res.status < 300) {
       if (selectedId === lastAgent.id) select(null);
@@ -630,9 +635,9 @@
     $("historyHead").replaceChildren(tr);
   }
 
-  async function loadHistory(background = false) {
+  async function loadHistory() {
     if (!selectedId) return;
-    const { history } = await api("GET", `/monitor/history/${selectedId}`, null, background);
+    const { history } = await api("GET", `/monitor/history/${selectedId}`);
 
     const m = monitors.find((x) => x.id === selectedId);
     renderHistoryHead(strategyKind(m?.strategy));
@@ -680,13 +685,13 @@
 
   // ---------- Log ----------
 
-  async function loadLog(background = false) {
+  async function loadLog() {
     if (!selectedId) return;
     const pre = $("log");
 
     let text;
     try {
-      text = await apiText(`/monitor/log/${selectedId}`, background);
+      text = await apiText(`/monitor/log/${selectedId}`);
     } catch (e) {
       // 404: Logging für diesen Monitor aus, oder es wurde noch nichts geschrieben
       if (e.status === 404) {
@@ -790,6 +795,15 @@
   // Registrierung, bei der nur der Statuscode zählt
   const register = (options) => raw("POST", "/agent/register", options);
 
+  // Registrierung, die fehlschlagen sollte. Legt der Server trotzdem einen Agent an, wird er wieder gelöscht.
+  async function registerExpectFail(overrides) {
+    const body = JSON.parse(registerBody(overrides));
+    const res = await register({ body: JSON.stringify(body) });
+    const id = parseJson(res.text)?.id;
+    if (id) await deleteAgent(id, body.token);
+    return res;
+  }
+
   // Registriert einen Test-Agent. Mit monitor = true wird auch der Heartbeat-Monitor gestartet.
   // Am Ende werden Monitor und Agent wieder entfernt (404, falls der Test sie schon gelöscht hat, ist egal).
   async function withAgent(steps, { monitor = true } = {}) {
@@ -842,11 +856,13 @@
     { name: "Ungültige IP", expect: 422, run: () => startExpectFail({ strategy: { icmp: { ip: "999.1.1.1" } } }) },
     { name: "Intervall 0", expect: 400, run: () => startExpectFail({ interval_sec: 0 }) },
     { name: "Intervall unter Minimum (4 s)", expect: 400, run: () => startExpectFail({ interval_sec: 4 }) },
+    { name: "Intervall über Maximum (3601 s)", expect: 400, run: () => startExpectFail({ interval_sec: 3601 }) },
     { name: "Timeout fehlt", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBodyWithout("timeout_ms") }) },
     { name: "Timeout negativ", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ timeout_ms: -100 }) }) },
     { name: "Timeout als Text (\"2s\")", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ timeout_ms: "2s" }) }) },
     { name: "Timeout 0", expect: 400, run: () => startExpectFail({ timeout_ms: 0 }) },
     { name: "Timeout unter Minimum (99 ms)", expect: 400, run: () => startExpectFail({ timeout_ms: 99 }) },
+    { name: "Timeout über Maximum (15001 ms)", expect: 400, run: () => startExpectFail({ timeout_ms: 15001 }) },
     { name: "Logging fehlt", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBodyWithout("logging") }) },
     { name: "Logging als Text (\"ja\")", expect: 422, run: () => raw("POST", "/monitor/start", { body: startBody({ logging: "ja" }) }) },
     { name: "TCP ohne Port", expect: 422, run: () => startExpectFail({ strategy: { tcp: { ip: "127.0.0.1" } } }) },
@@ -857,8 +873,21 @@
     { name: "HTTP ohne Pfad", expect: 422, run: () => startExpectFail({ strategy: { http: { ip: "127.0.0.1", port: 80, https: false } } }) },
     { name: "HTTP-Port als Text", expect: 422, run: () => startExpectFail({ strategy: { http: { ip: "127.0.0.1", path: "/", port: "80", https: false } } }) },
     { name: "HTTP-Pfad ohne / (\"index\")", expect: 400, run: () => startExpectFail({ strategy: { http: { ip: "127.0.0.1", path: "index", port: 80, https: false } } }) },
+    { name: "HTTP-Pfad mit @ (Host-Wechsel)", expect: 400, run: () => startExpectFail({ strategy: { http: { ip: "127.0.0.1", path: "@evil.com/", port: 80, https: false } } }) },
+    { name: "HTTP-Pfad mit //", expect: 400, run: () => startExpectFail({ strategy: { http: { ip: "127.0.0.1", path: "//evil.com/", port: 80, https: false } } }) },
+    { name: "HTTP-Pfad mit Leerzeichen", expect: 400, run: () => startExpectFail({ strategy: { http: { ip: "127.0.0.1", path: "/a b", port: 80, https: false } } }) },
+    { name: "HTTP-Pfad länger als 255 Zeichen", expect: 400, run: () => startExpectFail({ strategy: { http: { ip: "127.0.0.1", path: "/" + "a".repeat(255), port: 80, https: false } } }) },
     { name: "Heartbeat ohne MAC", expect: 422, run: () => startExpectFail({ strategy: { heartbeat: {} } }) },
     { name: "Heartbeat-Monitor für unbekannte MAC", expect: 404, run: () => startExpectFail({ strategy: { heartbeat: { mac: randomMac() } } }) },
+    { name: "Heartbeat-Monitor mit ungültiger MAC (\"xyz\")", expect: 400, run: () => startExpectFail({ strategy: { heartbeat: { mac: "xyz" } } }) },
+
+    // ---- Fehlerantworten ----
+    {
+      name: "Fehlerantwort hat JSON-Body mit \"error\"",
+      expect: "404 + error",
+      pass: (res) => res.status === 404 && typeof parseJson(res.text)?.error === "string",
+      run: () => raw("GET", `/monitor/info/${UNKNOWN_ID}`),
+    },
 
     // ---- Agent: Registrierung ----
     { name: "Agent registrieren ohne API-Key", expect: 401, run: () => register({ key: null, body: registerBody() }) },
@@ -880,10 +909,21 @@
         return register({ body: JSON.stringify(body) });
       },
     },
+    { name: "Agent registrieren: Token zu kurz (31 Zeichen)", expect: 400, run: () => registerExpectFail({ token: "a".repeat(31) }) },
+    { name: "Agent registrieren: Token zu lang (101 Zeichen)", expect: 400, run: () => registerExpectFail({ token: "a".repeat(101) }) },
+    { name: "Agent registrieren: Hostname zu lang (51 Zeichen)", expect: 400, run: () => registerExpectFail({ hostname: "h".repeat(51) }) },
+    { name: "Agent registrieren: ungültige MAC (\"xyz\")", expect: 400, run: () => registerExpectFail({ mac: "xyz" }) },
+    { name: "Agent registrieren: MAC als Dezimalzahl (alter Agent)", expect: 400, run: () => registerExpectFail({ mac: "159052694036868" }) },
     {
-      name: "Test-Agent: gleicher Hostname nochmal",
-      expect: 409,
-      run: () => withAgent(({ hostname }) => register({ body: registerBody({ hostname }) }), { monitor: false }),
+      name: "Test-Agent: gleicher Hostname, andere MAC",
+      expect: 200,
+      run: () => withAgent(async ({ hostname }) => {
+        const token = randomHex(16);
+        const res = await register({ body: registerBody({ hostname, token }) });
+        const id = parseJson(res.text)?.id;
+        if (id) await deleteAgent(id, token);
+        return res;
+      }, { monitor: false }),
     },
     {
       name: "Test-Agent: gleiche MAC nochmal",
@@ -938,8 +978,27 @@
     },
     {
       name: "Test-Agent: Heartbeat mit falscher MAC",
-      expect: 403,
+      expect: 406,
       run: () => withAgent(({ id, token }) => sendBeat(id, token, randomMac())),
+    },
+    {
+      name: "Test-Agent: Heartbeat mit ungültiger MAC (\"xyz\")",
+      expect: 400,
+      run: () => withAgent(({ id, token }) => sendBeat(id, token, "xyz")),
+    },
+    {
+      name: "Test-Agent: Heartbeat mit agent_version über 10 Zeichen",
+      expect: 400,
+      run: () => withAgent(({ id, token, mac }) =>
+              raw("POST", "/agent/heartbeat", { agentToken: token, body: JSON.stringify({ id, uptime: 1, agent_version: "x".repeat(11), mac }) })),
+    },
+    {
+      name: "Test-Agent: Heartbeat an pausierten Monitor",
+      expect: 406,
+      run: () => withAgent(async ({ id, token, mac }) => {
+        await raw("POST", `/monitor/pause/${id}`);
+        return sendBeat(id, token, mac);
+      }),
     },
     {
       name: "Test-Agent: nach Heartbeat alive im Verlauf",
@@ -1138,10 +1197,9 @@
 
   renderTests();
 
-  // ---------- Start ----------
+  // ---------- Laden nur auf Knopfdruck ----------
 
-  run(refresh);
-  setInterval(() => run(() => refresh(true)), 5000);
+  $("btnRefresh").onclick = () => run(refresh);
 </script>
 
 </body>

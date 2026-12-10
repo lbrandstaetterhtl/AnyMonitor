@@ -48,6 +48,9 @@ pub struct Agent {
 pub struct Heartbeat {
     pub at: DateTime<Local>,
     pub uptime_sec: Option<u64>,
+    pub last_update: Option<DateTime<Local>>,
+    pub pending_reboot: bool,
+    pub logged_in_user: String,
     pub agent_version: Option<String>
 }
 
@@ -59,7 +62,7 @@ pub struct HeartbeatResult {
 
 impl HeartbeatResult {
     pub fn from_agent(agent: Agent, timeout: Duration, interval: u64) -> Self {
-        let beat = agent.beat;
+        let mut beat = agent.beat;
         let alive = if beat.is_some() {
             let last_beat = agent.last_beat.unwrap_or_else(|| Local::now());
             let now = Local::now();
@@ -70,6 +73,8 @@ impl HeartbeatResult {
             if since > grace {false} else {true}
         }
         else {false};
+
+        if !alive {beat = None}
 
         HeartbeatResult {beat, alive}
     }

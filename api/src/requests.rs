@@ -1,4 +1,6 @@
-﻿use crate::monitor::MonitorStrat;
+﻿use std::net::IpAddr;
+use chrono::{DateTime, Local};
+use crate::monitor::MonitorStrat;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use crate::app_state::AppState;
@@ -40,7 +42,8 @@ impl CheckReq for MonitorReq {
 pub struct AgentReq {
     pub token: String,
     pub hostname: String,
-    pub mac: String
+    pub mac: String,
+    pub ip_address: IpAddr,
 }
 
 impl CheckReq for AgentReq {
@@ -65,6 +68,9 @@ impl CheckReq for AgentReq {
 pub struct HeartBeatReq {
     pub uptime: u64,
     pub agent_version: String,
+    pub last_update: DateTime<Local>,
+    pub pending_reboot: bool,
+    pub logged_in_user: String,
     pub id: Uuid,
     pub mac: String
 }

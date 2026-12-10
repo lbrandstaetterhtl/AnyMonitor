@@ -289,8 +289,11 @@ async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): Conn
 
     let agent_version = req.agent_version;
     let uptime = req.uptime;
+    let last_update = req.last_update;
+    let logged_in_user = if !req.logged_in_user.is_empty() {req.logged_in_user.clone()} else {"N/A".to_string()};
+    let pending_reboot = req.pending_reboot;
 
-    let beat = Heartbeat {at: Local::now(), uptime_sec: Some(uptime), agent_version: Some(agent_version)};
+    let beat = Heartbeat {at: Local::now(), uptime_sec: Some(uptime), agent_version: Some(agent_version), last_update: Some(last_update), logged_in_user, pending_reboot};
 
     let mut agents = state.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()}).runtime_log_and_return(&state.logger)?;
 
