@@ -11,7 +11,8 @@ pub struct Config {
     pub port: u16,
     pub api_key: String,
     pub db_file: PathBuf,
-    pub db_log_file: PathBuf
+    pub db_log_file: PathBuf,
+    pub token_key: Option<[u8; 32]>
 }
 
 impl Config {
@@ -60,6 +61,6 @@ impl Config {
         let db_file = env::current_dir().unwrap().join("anymonitor.db");
         let db_log_file = config_path.parent().unwrap().join("db.log");
 
-        Config {runtime_log_file, monitor_log_dir, address: Ipv4Addr::new(127, 0, 0, 1), port: 8000, api_key: String::from(""), db_file, db_log_file}
+        Config {runtime_log_file, monitor_log_dir, address: Ipv4Addr::new(127, 0, 0, 1), port: 8000, api_key: String::from(""), db_file, db_log_file, token_key: None}
     }
 }

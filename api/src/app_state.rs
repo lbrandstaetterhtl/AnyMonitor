@@ -228,13 +228,6 @@ impl AppState {
         Ok(log_file)
     }
 
-    pub fn get_agent_token(&self, id: Uuid) -> Result<[u8; 32], Errors> {
-        let agent = self.get_agent_with_id(id)?.clone();
-        let token = agent.token.clone();
-
-        Ok(token)
-    }
-
     pub fn get_agent_with_id(&self, id: Uuid) -> Result<Agent, Errors> {
         Ok(self.agents.lock()
             .map_err(|e| Errors::Unknown {e: e.to_string()})?
@@ -278,7 +271,7 @@ impl AppState {
         Ok(())
     }
 
-    pub async fn register_agent(&self, hostname: String, mac: String, token: [u8; 32]) -> Result<Uuid, Errors> {
+    pub async fn register_agent(&self, hostname: String, mac: String) -> Result<Uuid, Errors> {
         {
             let agents = self.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
 
@@ -288,7 +281,7 @@ impl AppState {
         }
 
         let id = Uuid::new_v4();
-        let agent = Agent { hostname, token, id, beat: None, last_beat: None, mac };
+        let agent = Agent { hostname, id, beat: None, last_beat: None, mac };
 
         self.db.insert_agent(agent.clone()).await.db_log_and_return(&self.logger)?;
 
@@ -335,5 +328,4 @@ impl AppState {
             && path.len() <= 255
             && path.chars().all(|c| c.is_ascii_graphic())
     }
-
 }

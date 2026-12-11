@@ -20,6 +20,9 @@ pub enum Errors {
     #[error("Blocked unauthorized request to '{path}' from '{ip}' | invalid api key was given")]
     InvalidApiKey { ip: IpAddr , path: String},
 
+    #[error("Blocked unauthorized request to '{path}' from '{ip}' | signature couldn't be verified")]
+    UnauthorizedAgent { ip: IpAddr, path: String},
+
     #[error("request data was not processable")]
     InvalidDataGiven,
 
@@ -28,12 +31,6 @@ pub enum Errors {
 
     #[error("monitor with id '{id}' is not paused")]
     NotPaused { id: Uuid },
-
-    #[error("Blocked unauthorized request to '{path}' from '{ip}' | invalid agent token was given")]
-    InvalidAgentToken {ip: IpAddr, path: String},
-
-    #[error("Blocked unauthorized request to '{path}' from '{ip}' | no agent token was given")]
-    NoAgentToken {ip: IpAddr, path: String},
 
     #[error("agent with id '{id}' not found")]
     AgentNotFound { id: Uuid },
@@ -82,8 +79,6 @@ impl Errors {
             Errors::InvalidDataGiven => StatusCode::BAD_REQUEST,
             Errors::AlreadyPaused {id: _} => StatusCode::CONFLICT,
             Errors::NotPaused {id: _} => StatusCode::CONFLICT,
-            Errors::NoAgentToken {ip: _, path: _} => StatusCode::UNAUTHORIZED,
-            Errors::InvalidAgentToken {ip: _, path: _} => StatusCode::UNAUTHORIZED,
             Errors::AgentNotFound {id: _} => StatusCode::NOT_FOUND,
             Errors::AgentMacNotFound {mac: _} => StatusCode::NOT_FOUND,
             Errors::DBLoadTableError {table: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
@@ -96,6 +91,7 @@ impl Errors {
             Errors::Unknown {e: _} => StatusCode::INTERNAL_SERVER_ERROR,
             Errors::HeartbeatRejected {specification: _} => StatusCode::NOT_ACCEPTABLE,
             Errors::LogFileNotFound {id: _} => StatusCode::NOT_FOUND,
+            Errors::UnauthorizedAgent {..} => StatusCode::UNAUTHORIZED,
         }
     }
 

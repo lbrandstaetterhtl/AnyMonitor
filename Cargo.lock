@@ -40,6 +40,8 @@ dependencies = [
  "axum",
  "chrono",
  "helpers",
+ "hex",
+ "hmac",
  "reqwest",
  "serde",
  "serde_json",

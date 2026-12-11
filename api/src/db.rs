@@ -27,8 +27,7 @@ impl Db {
             "CREATE TABLE IF NOT EXISTS agents (
                 id TEXT PRIMARY KEY,
                 hostname TEXT NOT NULL,
-                mac TEXT NOT NULL UNIQUE,
-                token_hash BLOB NOT NULL
+                mac TEXT NOT NULL UNIQUE
             )",
         ).execute(&pool).await?;
 
@@ -86,7 +85,7 @@ impl Db {
     }
 
     pub async fn load_agents(&self) -> Result<Vec<Agent>, Errors> {
-        let rows = sqlx::query("SELECT id, hostname, mac, token_hash FROM agents")
+        let rows = sqlx::query("SELECT id, hostname, mac FROM agents")
             .fetch_all(&self.pool).await.map_err(|e| Errors::DBLoadTableError {table: "agents".to_string(), e: e.to_string()})?;
 
         let mut agents: Vec<Agent> = Vec::new();
@@ -94,15 +93,12 @@ impl Db {
         let mut row_index: u16 = 0;
         for row in rows {
             let id_str: String = row.get("id");
-            let token_vec: Vec<u8> = row.get("token_hash");
 
             let id = Uuid::parse_str(&id_str).map_err(|e| Errors::DBLoadRowError {table: "agents".to_string(), row: row_index, e: e.to_string()})?;
-            let token = <[u8; 32]>::try_from(token_vec).map_err(|_| Errors::DBLoadRowError {table: "agents".to_string(), row: row_index, e: "N/A".to_string()})?;
 
             let agent = Agent {
                 hostname: row.get("hostname"),
                 mac: row.get("mac"),
-                token,
                 id,
                 beat: None,
                 last_beat: None
@@ -116,11 +112,10 @@ impl Db {
     }
 
     pub async fn insert_agent(&self, agent: Agent) -> Result<(), Errors> {
-        let result = sqlx::query("INSERT INTO agents (id, hostname, mac, token_hash) VALUES (?,?,?,?)")
+        let result = sqlx::query("INSERT INTO agents (id, hostname, mac) VALUES (?,?,?)")
             .bind(agent.id.to_string())
             .bind(&agent.hostname)
             .bind(&agent.mac)
-            .bind(agent.token.to_vec())
             .execute(&self.pool)
             .await;
 

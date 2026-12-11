@@ -45,6 +45,11 @@ async fn main() -> anyhow::Result<()> {
         state.logger.runtime_log("api key is empty in config", LoggerMode::Warn);
     }
 
+    if config.token_key.is_none() {
+        state.logger.runtime_log("token_key is missing in config, server didn't start", LoggerMode::Error);
+        anyhow::bail!("token_key is missing in config");
+    }
+
     let router = router::get_router()
         .with_state(state.clone());
 

@@ -3,14 +3,16 @@ use std::future::Future;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
-use chrono::{DateTime, Local, TimeDelta};
+use chrono::{DateTime, Local, TimeDelta, Utc};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json};
+use sha2::Sha256;
 use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
 use tokio::time::{Interval, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
+use uuid::{Uuid};
 use helpers::logger::LoggerMode;
 use crate::app_state::AppState;
 use crate::errors::{Errors, LogAndReturn};
@@ -38,10 +40,45 @@ pub enum MonitorStrat {
 pub struct Agent {
     pub hostname: String,
     pub mac: String,
-    pub token: [u8; 32],
     pub id: Uuid,
     pub beat: Option<Heartbeat>,
-    pub last_beat: Option<DateTime<Local>>
+    pub last_beat: Option<DateTime<Local>>,
+}
+
+impl Agent {
+    pub fn verify_hmac(&self, hmac_hex: String, timestamp: String, state: &AppState, path: String, ip: IpAddr) -> Result<(), Errors> {
+        let Ok(ts) = timestamp.parse::<i64>() else {
+            return Err(Errors::UnauthorizedAgent { path, ip });
+        };
+        if Utc::now().timestamp().abs_diff(ts) > 60 {
+            return Err(Errors::UnauthorizedAgent { path, ip });
+        }
+
+        let hmac = hex::decode(&hmac_hex).map_err(|_| Errors::UnauthorizedAgent {path: path.clone(), ip })?;
+
+        let k_bytes = self.get_k(state)?;
+
+        let mut mac: Hmac<Sha256> = Hmac::new_from_slice(k_bytes.as_slice()).map_err(|e| Errors::Unknown {e: e.to_string() })?;
+        mac.update(&self.mac.as_bytes());
+        mac.update(timestamp.as_bytes());
+        mac.update(path.as_bytes());
+
+        mac.verify_slice(&hmac).map_err(|_| Errors::UnauthorizedAgent {path: path.clone(), ip})?;
+
+        Ok(())
+    }
+
+    pub fn get_k(&self, state: &AppState) -> Result<Vec<u8>, Errors> {
+        let token_key = match state.config.token_key {
+            Some(k) => k,
+            None => return Err(Errors::Unknown {e: "no token key in config".to_string()}),
+        };
+
+        let mut k: Hmac<Sha256> = Hmac::new_from_slice(token_key.as_slice()).map_err(|e| Errors::Unknown {e: e.to_string() })?;
+        k.update(self.id.as_bytes());
+
+        Ok(k.finalize().into_bytes().to_vec())
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

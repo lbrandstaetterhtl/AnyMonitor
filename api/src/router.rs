@@ -172,19 +172,16 @@ fn require_key(headers: HeaderMap, state: AppState, addr: SocketAddr, path: Stri
 }
 
 fn require_agent_token(headers: HeaderMap, state: AppState, addr: SocketAddr, path: String, id: Uuid) -> Result<(), Errors> {
-    let given_token = headers.get("x-agent-token").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
+    let given_hmac = headers.get("x-hmac").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
+    let timestamp = headers.get("x-timestamp").and_then(|v| v.to_str().ok()).unwrap_or_else(|| "");
 
-    if given_token.is_empty() {
-        return Err(Errors::NoAgentToken {ip: addr.ip(), path})
+    if given_hmac.is_empty() || timestamp.is_empty() {
+        return Err(Errors::UnauthorizedAgent {ip: addr.ip(), path})
     }
 
-    let real_token = state.get_agent_token(id)?;
+    let agent = state.get_agent_with_id(id)?;
 
-    if !bool::from(AppState::hash_token(given_token).ct_eq(&real_token)) {
-        return Err(Errors::InvalidAgentToken {ip: addr.ip(), path})
-    }
-
-    Ok(())
+    agent.verify_hmac(given_hmac.to_string(), timestamp.to_string(), &state, path, addr.ip())
 }
 
 use crate::errors::{Errors, LogAndReturn};
@@ -263,7 +260,6 @@ async fn get_entry_log_file(State(state): State<AppState>, ConnectInfo(addr): Co
 async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(req): Json<HeartBeatReq>) -> Result<Json<Value>, Errors> {
     let id = req.id;
     require_agent_token(headers.clone(), state.clone(), addr, "/agent/heartbeat".to_string(), id).runtime_log_and_return(&state.logger)?;
-    require_key(headers, state.clone(), addr,  "/agent/heartbeat".to_string()).runtime_log_and_return(&state.logger)?;
 
     state.logger.runtime_log(&format!("/agent/heartbeat was called from {}", addr.ip()), LoggerMode::Info);
 
@@ -278,10 +274,11 @@ async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): Conn
                 return Err(Errors::HeartbeatRejected {specification: "your mac is not equal to the saved mac".to_string()});
             }
         },
-        _ => { return Err(Errors::InvalidDataGiven) }
+        _ => { 
+            return Err(Errors::InvalidDataGiven) 
+        }
     }
 
-    let entry = state.get_entry(req.id).runtime_log_and_return(&state.logger)?;
     if entry.paused {
         state.logger.runtime_log(&format!("entry with id '{}' is paused | heartbeat was rejected", id), LoggerMode::Warn);
         return Err(Errors::HeartbeatRejected {specification: "loop is paused".to_string()});
@@ -290,7 +287,7 @@ async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): Conn
     let agent_version = req.agent_version;
     let uptime = req.uptime;
     let last_update = req.last_update;
-    let logged_in_user = if !req.logged_in_user.is_empty() {req.logged_in_user.clone()} else {"N/A".to_string()};
+    let logged_in_user = if !req.logged_in_user.is_empty() {req.logged_in_user} else {"N/A".to_string()};
     let pending_reboot = req.pending_reboot;
 
     let beat = Heartbeat {at: Local::now(), uptime_sec: Some(uptime), agent_version: Some(agent_version), last_update: Some(last_update), logged_in_user, pending_reboot};
@@ -316,15 +313,15 @@ async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): Connec
 
     let mac = AppState::normalize_mac(req.mac.as_str());
 
-    let token = AppState::hash_token(req.token.as_str());
+    let id = state.register_agent(hostname, mac).await.runtime_log_and_return(&state.logger)?;
 
-    let id = state.register_agent(hostname, mac, token).await.runtime_log_and_return(&state.logger)?;
+    let agent = state.get_agent_with_id(id).runtime_log_and_return(&state.logger)?;
+    let k = agent.get_k(&state).runtime_log_and_return(&state.logger)?;
 
-    Ok(Json(json!({"message": "agent registered successfully", "id": id})))
+    Ok(Json(json!({"message": "agent registered successfully", "id": id, "hmac_k": hex::encode(k)})))
 }
 
 async fn delete_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
-    require_agent_token(headers.clone(), state.clone(), addr, format!("/agent/delete/{}", id), id).runtime_log_and_return(&state.logger)?;
     require_key(headers, state.clone(), addr, format!("/agent/delete/{}", id)).runtime_log_and_return(&state.logger)?;
 
     state.logger.runtime_log(&format!("/agent/delete/{id} was called from {}", addr.ip()), LoggerMode::Info);

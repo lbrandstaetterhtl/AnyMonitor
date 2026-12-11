@@ -40,7 +40,6 @@ impl CheckReq for MonitorReq {
 
 #[derive(Serialize, Deserialize)]
 pub struct AgentReq {
-    pub token: String,
     pub hostname: String,
     pub mac: String,
     pub ip_address: IpAddr,
@@ -53,10 +52,6 @@ impl CheckReq for AgentReq {
         }
 
         if AppState::normalize_mac(&self.mac).len() != 12{
-            return Err(Errors::InvalidDataGiven)
-        }
-
-        if self.token.len() > 100 || self.token.len() < 32 {
             return Err(Errors::InvalidDataGiven)
         }
 
@@ -85,6 +80,16 @@ impl CheckReq for HeartBeatReq {
             return Err(Errors::InvalidDataGiven)
         }
 
+        if self.logged_in_user.len() > 100 {
+            return Err(Errors::InvalidDataGiven)
+        }
+
         Ok(())
     }
+}
+
+pub enum Request {
+    Agent(AgentReq),
+    Heartbeat(HeartBeatReq),
+    Monitor(MonitorReq)
 }
