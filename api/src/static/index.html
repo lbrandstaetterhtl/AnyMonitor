@@ -114,10 +114,10 @@
   </form>
   <div id="agentResult" hidden>
     <p class="muted">
-      Daten für den Agent. Das Token wird nur jetzt angezeigt, der Server speichert nur den Hash.
-      Heartbeats werden erst angenommen, wenn ein Heartbeat-Monitor für diese MAC läuft.
-      Heartbeat und Löschen brauchen den Agent-Token und den API-Key.
-      Ist der Monitor pausiert, lehnt der Server Heartbeats mit 406 ab.
+      Startdaten für den Agent. Der Token wird nur jetzt angezeigt, der Server speichert ihn nicht.
+      Erst den Heartbeat-Monitor starten, dann den Agent: Er holt sich mit dem Token einmal seine Config
+      (<code>GET /agent/config/{id}</code>) und schickt danach signierte Heartbeats.
+      Löschen braucht nur den API-Key. Ist der Monitor pausiert, lehnt der Server Heartbeats mit 406 ab.
     </p>
     <pre id="agentJson"></pre>
     <form id="agentMonitorForm">
@@ -125,6 +125,7 @@
       <label>Toleranz <input id="agentTimeout" type="number" min="100" max="15000" step="100" value="5000" style="width: 80px"> ms</label>
       <label><input id="agentLogging" type="checkbox" checked> Logging</label>
       <button>Heartbeat-Monitor starten</button>
+      <button type="button" id="btnConfig" class="secondary">Config abrufen wie Agent</button>
       <button type="button" id="btnBeat" class="secondary">Heartbeat von hier senden</button>
       <button type="button" id="btnDeleteAgent" class="danger">Agent löschen</button>
       <span id="beatResult" class="muted"></span>
@@ -355,6 +356,83 @@
     return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
+  // ---------- HMAC-SHA256 ----------
+  // Eigene Implementierung, weil crypto.subtle nur unter HTTPS/localhost existiert
+  // und die UI auch über http://<IP>:8000/ui laufen soll.
+
+  const SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]);
+
+  function sha256(data) {
+    const bitLen = data.length * 8;
+    const padded = new Uint8Array(Math.ceil((data.length + 9) / 64) * 64);
+    padded.set(data);
+    padded[data.length] = 0x80;
+    const view = new DataView(padded.buffer);
+    view.setUint32(padded.length - 8, Math.floor(bitLen / 2 ** 32));
+    view.setUint32(padded.length - 4, bitLen >>> 0);
+
+    const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+    const w = new Uint32Array(64);
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+
+    for (let off = 0; off < padded.length; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let [a, b, c, d, e, f, g, hh] = h;
+      for (let i = 0; i < 64; i++) {
+        const s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        const t1 = (hh + s1 + ((e & f) ^ (~e & g)) + SHA256_K[i] + w[i]) >>> 0;
+        const s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        const t2 = (s0 + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+        hh = g; g = f; f = e; e = (d + t1) >>> 0;
+        d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+
+    const out = new Uint8Array(32);
+    const outView = new DataView(out.buffer);
+    h.forEach((v, i) => outView.setUint32(i * 4, v));
+    return out;
+  }
+
+  function hmacSha256(key, message) {
+    if (key.length > 64) key = sha256(key);
+    const ipad = new Uint8Array(64 + message.length);
+    const opad = new Uint8Array(64 + 32);
+    for (let i = 0; i < 64; i++) {
+      const k = key[i] ?? 0;
+      ipad[i] = k ^ 0x36;
+      opad[i] = k ^ 0x5c;
+    }
+    ipad.set(message, 64);
+    opad.set(sha256(ipad), 64);
+    return sha256(opad);
+  }
+
+  const hexToBytes = (hex) => new Uint8Array((hex.match(/../g) ?? []).map((b) => parseInt(b, 16)));
+  const bytesToHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const normalizeMac = (mac) => mac.replace(/[^0-9a-fA-F]/g, "").toLowerCase();
+
+  // Signatur wie im Agent-Protokoll: hex(HMAC-SHA256(token, normalisierte_mac + timestamp + pfad))
+  function signAgent(tokenHex, mac, ts, path) {
+    const msg = new TextEncoder().encode(normalizeMac(mac) + ts + path);
+    return bytesToHex(hmacSha256(hexToBytes(tokenHex), msg));
+  }
+
   // vollständiger Heartbeat-Body, wie der Server ihn seit a76f908 verlangt
   function heartbeatPayload(id, mac, overrides = {}) {
     return {
@@ -525,28 +603,24 @@
 
   // ---------- Agent ----------
 
-  let lastAgent = null; // { id, token, mac } des zuletzt hier registrierten Agents
+  let lastAgent = null; // { id, token, mac } des zuletzt hier registrierten Agents (token = hmac_k als Hex)
 
-  // 1. Agent registrieren: {token, hostname, mac, ip_address} → Agent-id
+  // 1. Agent registrieren: {hostname, mac, ip_address} → {id, hmac_k}
   $("agentForm").onsubmit = (e) => {
     e.preventDefault();
     run(async () => {
-      const token = randomHex(16);
       const mac = $("agentMac").value.trim();
 
       const res = await api("POST", "/agent/register", {
-        token,
         hostname: $("agentHost").value.trim(),
         mac,
         ip_address: $("agentIp").value.trim(),
       });
 
-      lastAgent = { id: res.id, token, mac };
-      $("agentJson").textContent = JSON.stringify(
-              { server_url: location.origin, id: res.id, token, mac },
-              null,
-              2,
-      );
+      lastAgent = { id: res.id, token: res.hmac_k, mac };
+      $("agentJson").textContent =
+              JSON.stringify({ server_url: location.origin, agent_id: res.id, token: res.hmac_k }, null, 2) +
+              `\n\nStart: python agent.py ${location.origin} ${res.id} ${res.hmac_k}`;
       $("beatResult").textContent = "";
       $("agentResult").hidden = false;
     });
@@ -568,24 +642,30 @@
     });
   };
 
-  // 3. Heartbeat wie ein Agent schicken: siehe heartbeatPayload() + x-agent-token + x-api-key
-  $("btnBeat").onclick = async () => {
-    if (!lastAgent) return;
-    const res = await raw("POST", "/agent/heartbeat", {
-      agentToken: lastAgent.token,
-      body: JSON.stringify(heartbeatPayload(lastAgent.id, lastAgent.mac, { agent_version: "ui" })),
-    });
+  function showAgentResult(res) {
     $("beatResult").textContent = `${res.status} ${errorText(res.text)}`;
     $("beatResult").className = res.status >= 200 && res.status < 300 ? "ok" : "bad";
+  }
+
+  // 3a. Config abrufen wie der Agent beim ersten Start: GET /agent/config/{id}, signiert, ohne API-Key
+  $("btnConfig").onclick = async () => {
+    if (!lastAgent) return;
+    showAgentResult(await fetchConfig(lastAgent.id, lastAgent.token, lastAgent.mac));
+  };
+
+  // 3b. Heartbeat wie ein Agent schicken: heartbeatPayload() + x-timestamp + x-hmac, ohne API-Key
+  $("btnBeat").onclick = async () => {
+    if (!lastAgent) return;
+    showAgentResult(await sendBeat(lastAgent.id, lastAgent.token, lastAgent.mac, { agent_version: "ui" }));
     run(refresh);
   };
 
-  // 4. Agent löschen: DELETE /agent/delete/{id} mit x-agent-token + x-api-key
+  // 4. Agent löschen: DELETE /agent/delete/{id} nur mit x-api-key
   //    Der Server stoppt dabei auch den Heartbeat-Monitor des Agents.
   $("btnDeleteAgent").onclick = async () => {
     if (!lastAgent) return;
     if (!confirm(`Agent ${lastAgent.id} löschen?`)) return;
-    const res = await deleteAgent(lastAgent.id, lastAgent.token);
+    const res = await deleteAgent(lastAgent.id);
     $("beatResult").textContent = `${res.status} ${errorText(res.text)}`;
     $("beatResult").className = res.status >= 200 && res.status < 300 ? "ok" : "bad";
     if (res.status >= 200 && res.status < 300) {
@@ -745,10 +825,10 @@
   const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
 
   // Request ohne die Komfortfunktionen von api(): eigener Key, eigener Body, eigener Content-Type
-  async function raw(method, path, { key = $("key").value, agentToken, body, contentType = "application/json" } = {}) {
-    const headers = {};
+  // key: null = kein x-api-key; extra: zusätzliche Header (z. B. x-timestamp / x-hmac)
+  async function raw(method, path, { key = $("key").value, extra = {}, body, contentType = "application/json" } = {}) {
+    const headers = { ...extra };
     if (key !== null) headers["x-api-key"] = key;
-    if (agentToken != null) headers["x-agent-token"] = agentToken;
     if (body !== undefined) headers["Content-Type"] = contentType;
 
     try {
@@ -801,7 +881,7 @@
   const randomMac = () => randomHex(6).match(/../g).join(":");
 
   const registerBody = (overrides = {}) =>
-          JSON.stringify({ token: randomHex(16), hostname: "test-" + randomHex(4), mac: randomMac(), ip_address: "127.0.0.1", ...overrides });
+          JSON.stringify({ hostname: "test-" + randomHex(4), mac: randomMac(), ip_address: "127.0.0.1", ...overrides });
 
   const heartbeatStart = (mac) => startBody({ strategy: { heartbeat: { mac } } });
 
@@ -814,34 +894,51 @@
     return JSON.stringify(body);
   };
 
-  // Heartbeat mit Agent-Token und API-Key (wie der Server es seit c81fcac verlangt)
-  const sendBeat = (id, agentToken, mac, overrides) => raw("POST", "/agent/heartbeat", { agentToken, body: beatBody(id, mac, overrides) });
+  const nowTs = () => String(Math.floor(Date.now() / 1000));
 
-  // Agent löschen mit Agent-Token und API-Key; Antwort {"message": ...}
-  const deleteAgent = (id, agentToken) => raw("DELETE", `/agent/delete/${id}`, { agentToken });
+  // Signatur-Header wie ein Agent. Optionen zum absichtlichen Verfälschen in den Tests:
+  // ts = eigener Zeitstempel, signPath = anderer Pfad in der Signatur, rawMac = MAC ohne Normalisierung signieren, hmac = fester Wert
+  function signedHeaders(token, mac, path, { ts = nowTs(), signPath = path, rawMac = false, hmac } = {}) {
+    const sig = hmac ?? (rawMac
+            ? bytesToHex(hmacSha256(hexToBytes(token), new TextEncoder().encode(mac + ts + signPath)))
+            : signAgent(token, mac, ts, signPath));
+    return { "x-timestamp": ts, "x-hmac": sig };
+  }
+
+  // Heartbeat wie ein Agent: signiert, ohne API-Key
+  const sendBeat = (id, token, mac, overrides, sign = {}) =>
+          raw("POST", "/agent/heartbeat", { key: null, extra: signedHeaders(token, mac, "/agent/heartbeat", sign), body: beatBody(id, mac, overrides) });
+
+  // Config abrufen wie ein Agent: signiert, ohne API-Key
+  const fetchConfig = (id, token, mac, sign = {}) => {
+    const path = `/agent/config/${id}`;
+    return raw("GET", path, { key: null, extra: signedHeaders(token, mac, path, sign) });
+  };
+
+  // Agent löschen: nur API-Key; Antwort {"message": ...}
+  const deleteAgent = (id) => raw("DELETE", `/agent/delete/${id}`);
 
   // Registrierung, bei der nur der Statuscode zählt
   const register = (options) => raw("POST", "/agent/register", options);
 
   // Registrierung, die fehlschlagen sollte. Legt der Server trotzdem einen Agent an, wird er wieder gelöscht.
   async function registerExpectFail(overrides) {
-    const body = JSON.parse(registerBody(overrides));
-    const res = await register({ body: JSON.stringify(body) });
+    const res = await register({ body: registerBody(overrides) });
     const id = parseJson(res.text)?.id;
-    if (id) await deleteAgent(id, body.token);
+    if (id) await deleteAgent(id);
     return res;
   }
 
   // Registriert einen Test-Agent. Mit monitor = true wird auch der Heartbeat-Monitor gestartet.
   // Am Ende werden Monitor und Agent wieder entfernt (404, falls der Test sie schon gelöscht hat, ist egal).
   async function withAgent(steps, { monitor = true } = {}) {
-    const token = randomHex(16);
     const hostname = "test-" + randomHex(4);
     const mac = randomMac();
 
-    const reg = await register({ body: registerBody({ token, hostname, mac }) });
+    const reg = await register({ body: registerBody({ hostname, mac }) });
     const id = parseJson(reg.text)?.id;
-    if (!id) return { status: reg.status, text: "Test-Agent konnte nicht registriert werden: " + reg.text };
+    const token = parseJson(reg.text)?.hmac_k;
+    if (!id || !token) return { status: reg.status, text: "Test-Agent konnte nicht registriert werden: " + reg.text };
 
     try {
       if (monitor) {
@@ -853,7 +950,7 @@
       return await steps({ id, token, hostname, mac });
     } finally {
       if (monitor) await raw("DELETE", `/monitor/stop/${id}`);
-      await deleteAgent(id, token);
+      await deleteAgent(id);
     }
   }
 
@@ -931,12 +1028,27 @@
     // ---- Agent: Registrierung ----
     { name: "Agent registrieren ohne API-Key", expect: 401, run: () => register({ key: null, body: registerBody() }) },
     {
-      name: "Agent registrieren: Token fehlt",
-      expect: 422,
-      run: () => {
-        const body = JSON.parse(registerBody());
-        delete body.token;
-        return register({ body: JSON.stringify(body) });
+      name: "Agent registrieren: Antwort enthält id und hmac_k (64 Hex)",
+      expect: "id + hmac_k",
+      pass: (res) => {
+        const j = parseJson(res.text);
+        return res.status === 200 && typeof j?.id === "string" && /^[0-9a-f]{64}$/.test(j?.hmac_k ?? "");
+      },
+      run: async () => {
+        const res = await register({ body: registerBody() });
+        const id = parseJson(res.text)?.id;
+        if (id) await deleteAgent(id);
+        return res;
+      },
+    },
+    {
+      name: "Agent registrieren: altes Feld token wird ignoriert",
+      expect: 200,
+      run: async () => {
+        const res = await register({ body: registerBody({ token: randomHex(16) }) });
+        const id = parseJson(res.text)?.id;
+        if (id) await deleteAgent(id);
+        return res;
       },
     },
     {
@@ -948,8 +1060,6 @@
         return register({ body: JSON.stringify(body) });
       },
     },
-    { name: "Agent registrieren: Token zu kurz (31 Zeichen)", expect: 400, run: () => registerExpectFail({ token: "a".repeat(31) }) },
-    { name: "Agent registrieren: Token zu lang (101 Zeichen)", expect: 400, run: () => registerExpectFail({ token: "a".repeat(101) }) },
     { name: "Agent registrieren: Hostname zu lang (51 Zeichen)", expect: 400, run: () => registerExpectFail({ hostname: "h".repeat(51) }) },
     { name: "Agent registrieren: ungültige MAC (\"xyz\")", expect: 400, run: () => registerExpectFail({ mac: "xyz" }) },
     { name: "Agent registrieren: MAC als Dezimalzahl (alter Agent)", expect: 400, run: () => registerExpectFail({ mac: "159052694036868" }) },
@@ -961,7 +1071,7 @@
         delete body.ip_address;
         const res = await register({ body: JSON.stringify(body) });
         const id = parseJson(res.text)?.id;
-        if (id) await deleteAgent(id, body.token);
+        if (id) await deleteAgent(id);
         return res;
       },
     },
@@ -971,10 +1081,9 @@
       name: "Agent registrieren: ip_address IPv6 (\"::1\")",
       expect: 200,
       run: async () => {
-        const body = JSON.parse(registerBody({ ip_address: "::1" }));
-        const res = await register({ body: JSON.stringify(body) });
+        const res = await register({ body: registerBody({ ip_address: "::1" }) });
         const id = parseJson(res.text)?.id;
-        if (id) await deleteAgent(id, body.token);
+        if (id) await deleteAgent(id);
         return res;
       },
     },
@@ -982,10 +1091,9 @@
       name: "Test-Agent: gleicher Hostname, andere MAC",
       expect: 200,
       run: () => withAgent(async ({ hostname }) => {
-        const token = randomHex(16);
-        const res = await register({ body: registerBody({ hostname, token }) });
+        const res = await register({ body: registerBody({ hostname }) });
         const id = parseJson(res.text)?.id;
-        if (id) await deleteAgent(id, token);
+        if (id) await deleteAgent(id);
         return res;
       }, { monitor: false }),
     },
@@ -1016,14 +1124,68 @@
       }),
     },
 
-    // ---- Agent: Heartbeat ----
-    { name: "Heartbeat ohne Token", expect: 401, run: () => sendBeat(UNKNOWN_ID, null, randomMac()) },
-    { name: "Heartbeat für unbekannte Agent-ID", expect: 404, run: () => sendBeat(UNKNOWN_ID, randomHex(16), randomMac()) },
+    // ---- Agent: Signatur (gilt für Heartbeat und Config) ----
+    { name: "Signatur: Selbsttest gegen Testvektoren der Doku", expect: "ok", pass: (res) => res.status === 200, run: async () => {
+        const t = "3f1c9a2e5b7d4e8a9c217d4e5f6a8b90c55ad015a3bf4f1b2b0b822cd15d6c1e";
+        const ok = signAgent(t, "AA:BB:CC:DD:EE:FF", "1765458480", "/agent/heartbeat") === "7de09be7b049ed6e178a0d7f1d51a7760af03adce837b3965bda41258fe5eae1"
+                && signAgent(t, "aabbccddeeff", "1765458480", "/agent/config/9b2d4e10-1c7a-4f55-8e2b-6a0f3d1e7c42") === "e28c91a6453dc1fe4833412930b3f026dbd2fa250d147f3fed509302af7fd741";
+        return { status: ok ? 200 : 0, text: ok ? "UI signiert korrekt" : "UI-Implementierung falsch" };
+      } },
+    { name: "Heartbeat ohne Signatur-Header", expect: 401, run: () => withAgent(({ id, mac }) =>
+              raw("POST", "/agent/heartbeat", { key: null, body: beatBody(id, mac) })) },
+    { name: "Heartbeat nur mit x-hmac (ohne x-timestamp)", expect: 401, run: () => withAgent(({ id, token, mac }) =>
+              raw("POST", "/agent/heartbeat", { key: null, extra: { "x-hmac": signAgent(token, mac, nowTs(), "/agent/heartbeat") }, body: beatBody(id, mac) })) },
+    { name: "Heartbeat für unbekannte Agent-ID", expect: 404, run: () => sendBeat(UNKNOWN_ID, randomHex(32), randomMac()) },
+    { name: "Test-Agent: Heartbeat mit richtiger Signatur, ohne API-Key", expect: 200, run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac)) },
+    { name: "Test-Agent: Heartbeat mit falschem Token", expect: 401, run: () => withAgent(({ id, mac }) => sendBeat(id, randomHex(32), mac)) },
+    { name: "Test-Agent: Token eines anderen Agents", expect: 401, run: () => withAgent((a) => withAgent((b) => sendBeat(a.id, b.token, a.mac))) },
+    { name: "Test-Agent: Signatur kein Hex (\"xyz\")", expect: 401, run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac, {}, { hmac: "xyz" })) },
+    { name: "Test-Agent: Zeitstempel 120 s alt", expect: 401, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, {}, { ts: String(Math.floor(Date.now() / 1000) - 120) })) },
+    { name: "Test-Agent: Zeitstempel 120 s in der Zukunft", expect: 401, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, {}, { ts: String(Math.floor(Date.now() / 1000) + 120) })) },
+    { name: "Test-Agent: Zeitstempel 30 s alt (im Fenster)", expect: 200, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, {}, { ts: String(Math.floor(Date.now() / 1000) - 30) })) },
+    { name: "Test-Agent: Zeitstempel mit Nachkommastellen", expect: 401, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, {}, { ts: String(Date.now() / 1000) })) },
+    { name: "Test-Agent: Zeitstempel keine Zahl (\"jetzt\")", expect: 401, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, {}, { ts: "jetzt" })) },
+    { name: "Test-Agent: falschen Pfad signiert", expect: 401, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, {}, { signPath: "/agent/config/" + id })) },
+    { name: "Test-Agent: MAC mit Doppelpunkten signiert", expect: 401, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, {}, { rawMac: true })) },
+    {
+      name: "Test-Agent: Replay derselben Signatur (im Fenster erlaubt)",
+      expect: 200,
+      run: () => withAgent(async ({ id, token, mac }) => {
+        const sign = { ts: nowTs() };
+        await sendBeat(id, token, mac, {}, sign);
+        return sendBeat(id, token, mac, {}, sign);
+      }),
+    },
+
+    // ---- Agent: Config ----
+    {
+      name: "Test-Agent: Config abrufen",
+      expect: "mac + interval",
+      pass: (res) => {
+        const j = parseJson(res.text);
+        return res.status === 200 && j?.mac?.length === 12 && j?.interval_sec === 5;
+      },
+      run: () => withAgent(({ id, token, mac }) => fetchConfig(id, token, mac)),
+    },
+    { name: "Test-Agent: Config ohne gestarteten Monitor", expect: 404, run: () => withAgent(({ id, token, mac }) => fetchConfig(id, token, mac), { monitor: false }) },
+    { name: "Test-Agent: Config mit falschem Token", expect: 401, run: () => withAgent(({ id, mac }) => fetchConfig(id, randomHex(32), mac)) },
+    { name: "Test-Agent: Config mit falscher MAC signiert", expect: 401, run: () => withAgent(({ id, token }) => fetchConfig(id, token, randomMac())) },
+    { name: "Test-Agent: Config ohne Signatur-Header", expect: 401, run: () => withAgent(({ id }) => raw("GET", `/agent/config/${id}`, { key: null })) },
+    { name: "Config für unbekannte Agent-ID", expect: 404, run: () => fetchConfig(UNKNOWN_ID, randomHex(32), randomMac()) },
+
+    // ---- Agent: Heartbeat-Inhalt ----
     {
       name: "Heartbeat: MAC fehlt im Body",
       expect: 422,
       run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBodyWithout(id, mac, "mac") })),
+              raw("POST", "/agent/heartbeat", { key: null, extra: signedHeaders(token, mac, "/agent/heartbeat"), body: beatBodyWithout(id, mac, "mac") })),
     },
     {
       name: "Test-Agent: Heartbeat ohne gestarteten Monitor",
@@ -1031,72 +1193,37 @@
       run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac), { monitor: false }),
     },
     {
-      name: "Test-Agent: Heartbeat mit richtigem Token",
-      expect: 200,
-      run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac)),
-    },
-    {
-      name: "Test-Agent: Heartbeat mit falschem Token",
-      expect: 401,
-      run: () => withAgent(({ id, mac }) => sendBeat(id, randomHex(16), mac)),
-    },
-    {
-      name: "Test-Agent: Heartbeat mit falscher MAC",
+      name: "Test-Agent: Heartbeat mit falscher MAC im Body",
       expect: 406,
-      run: () => withAgent(({ id, token }) => sendBeat(id, token, randomMac())),
+      run: () => withAgent(({ id, token, mac }) =>
+              raw("POST", "/agent/heartbeat", { key: null, extra: signedHeaders(token, mac, "/agent/heartbeat"), body: beatBody(id, randomMac()) })),
     },
     {
-      name: "Test-Agent: Heartbeat mit ungültiger MAC (\"xyz\")",
-      expect: 400,
-      run: () => withAgent(({ id, token }) => sendBeat(id, token, "xyz")),
-    },
-    {
-      name: "Test-Agent: Heartbeat mit agent_version über 10 Zeichen",
+      name: "Test-Agent: Heartbeat mit ungültiger MAC im Body (\"xyz\")",
       expect: 400,
       run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBody(id, mac, { agent_version: "x".repeat(11) }) })),
+              raw("POST", "/agent/heartbeat", { key: null, extra: signedHeaders(token, mac, "/agent/heartbeat"), body: beatBody(id, "xyz") })),
     },
-    {
-      name: "Test-Agent: Heartbeat ohne last_update",
+    { name: "Test-Agent: Heartbeat mit agent_version über 10 Zeichen", expect: 400, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, { agent_version: "x".repeat(11) })) },
+    { name: "Test-Agent: logged_in_user über 100 Zeichen", expect: 400, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, { logged_in_user: "u".repeat(101) })) },
+    { name: "Test-Agent: Domain-Benutzer (\"FHOOE\\\\p50232\")", expect: 200, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, { logged_in_user: "FHOOE\\p50232" })) },
+    ...["last_update", "pending_reboot", "logged_in_user"].map((field) => ({
+      name: `Test-Agent: Heartbeat ohne ${field}`,
       expect: 422,
       run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBodyWithout(id, mac, "last_update") })),
-    },
-    {
-      name: "Test-Agent: Heartbeat ohne pending_reboot",
-      expect: 422,
-      run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBodyWithout(id, mac, "pending_reboot") })),
-    },
-    {
-      name: "Test-Agent: Heartbeat ohne logged_in_user",
-      expect: 422,
-      run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBodyWithout(id, mac, "logged_in_user") })),
-    },
-    {
-      name: "Test-Agent: last_update ohne Zeitzone",
-      expect: 422,
-      run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBody(id, mac, { last_update: "2026-12-03T14:12:00" }) })),
-    },
-    {
-      name: "Test-Agent: last_update kein Datum (\"gestern\")",
-      expect: 422,
-      run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBody(id, mac, { last_update: "gestern" }) })),
-    },
-    {
-      name: "Test-Agent: pending_reboot als Text (\"ja\")",
-      expect: 422,
-      run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { agentToken: token, body: beatBody(id, mac, { pending_reboot: "ja" }) })),
-    },
-    {
-      name: "Test-Agent: Heartbeat mit leerem logged_in_user",
-      expect: 200,
-      run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac, { logged_in_user: "" })),
-    },
+              raw("POST", "/agent/heartbeat", { key: null, extra: signedHeaders(token, mac, "/agent/heartbeat"), body: beatBodyWithout(id, mac, field) })),
+    })),
+    { name: "Test-Agent: last_update ohne Zeitzone", expect: 422, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, { last_update: "2026-12-03T14:12:00" })) },
+    { name: "Test-Agent: last_update kein Datum (\"gestern\")", expect: 422, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, { last_update: "gestern" })) },
+    { name: "Test-Agent: pending_reboot als Text (\"ja\")", expect: 422, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, { pending_reboot: "ja" })) },
+    { name: "Test-Agent: Heartbeat mit leerem logged_in_user", expect: 200, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, { logged_in_user: "" })) },
     {
       name: "Test-Agent: Heartbeat an pausierten Monitor",
       expect: 406,
@@ -1131,45 +1258,36 @@
       }),
     },
 
-    {
-      name: "Test-Agent: Heartbeat ohne API-Key",
-      expect: 401,
-      run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { key: null, agentToken: token, body: beatBody(id, mac) })),
-    },
-
     // ---- Agent: Löschen ----
-    {
-      name: "Test-Agent: löschen",
-      expect: 200,
-      run: () => withAgent(({ id, token }) => deleteAgent(id, token), { monitor: false }),
-    },
-    {
-      name: "Test-Agent: löschen mit falschem Token",
-      expect: 401,
-      run: () => withAgent(({ id }) => deleteAgent(id, randomHex(16)), { monitor: false }),
-    },
+    { name: "Test-Agent: löschen", expect: 200, run: () => withAgent(({ id }) => deleteAgent(id), { monitor: false }) },
     {
       name: "Test-Agent: löschen ohne API-Key",
       expect: 401,
-      run: () => withAgent(({ id, token }) =>
-              raw("DELETE", `/agent/delete/${id}`, { key: null, agentToken: token }), { monitor: false }),
+      run: () => withAgent(({ id }) => raw("DELETE", `/agent/delete/${id}`, { key: null }), { monitor: false }),
     },
-    { name: "Unbekannten Agent löschen", expect: 404, run: () => deleteAgent(UNKNOWN_ID, randomHex(16)) },
-    { name: "Agent löschen: ID ist keine UUID", expect: 400, run: () => deleteAgent("abc", randomHex(16)) },
+    {
+      name: "Test-Agent: löschen nur mit Agent-Signatur (ohne API-Key)",
+      expect: 401,
+      run: () => withAgent(({ id, token, mac }) => {
+        const path = `/agent/delete/${id}`;
+        return raw("DELETE", path, { key: null, extra: signedHeaders(token, mac, path) });
+      }, { monitor: false }),
+    },
+    { name: "Unbekannten Agent löschen", expect: 404, run: () => deleteAgent(UNKNOWN_ID) },
+    { name: "Agent löschen: ID ist keine UUID", expect: 400, run: () => deleteAgent("abc") },
     {
       name: "Test-Agent: zweimal löschen",
       expect: 404,
-      run: () => withAgent(async ({ id, token }) => {
-        await deleteAgent(id, token);
-        return deleteAgent(id, token);
+      run: () => withAgent(async ({ id }) => {
+        await deleteAgent(id);
+        return deleteAgent(id);
       }, { monitor: false }),
     },
     {
       name: "Test-Agent: Löschen stoppt Heartbeat-Monitor",
       expect: 404,
-      run: () => withAgent(async ({ id, token }) => {
-        await deleteAgent(id, token);
+      run: () => withAgent(async ({ id }) => {
+        await deleteAgent(id);
         return raw("GET", `/monitor/info/${id}`);
       }),
     },
@@ -1177,20 +1295,20 @@
       name: "Test-Agent: Heartbeat nach Löschen",
       expect: 404,
       run: () => withAgent(async ({ id, token, mac }) => {
-        await deleteAgent(id, token);
+        await deleteAgent(id);
         return sendBeat(id, token, mac);
       }),
     },
     {
-      name: "Test-Agent: nach Löschen gleiche MAC neu registrieren",
-      expect: 200,
+      name: "Test-Agent: nach Löschen gleiche MAC neu registrieren, neuer Token",
+      expect: "200 + neuer Token",
+      pass: (res) => res.status === 200 && res.newToken === true,
       run: () => withAgent(async ({ id, token, hostname, mac }) => {
-        await deleteAgent(id, token);
-        const newToken = randomHex(16);
-        const res = await register({ body: registerBody({ token: newToken, hostname, mac }) });
-        const newId = parseJson(res.text)?.id;
-        if (newId) await deleteAgent(newId, newToken);
-        return res;
+        await deleteAgent(id);
+        const res = await register({ body: registerBody({ hostname, mac }) });
+        const j = parseJson(res.text);
+        if (j?.id) await deleteAgent(j.id);
+        return { ...res, newToken: !!j?.hmac_k && j.hmac_k !== token };
       }, { monitor: false }),
     },
 
@@ -1204,11 +1322,10 @@
         let last;
         for (let round = 1; round <= 30; round++) {
           const mac = randomMac();
-          const tokens = Array.from({ length: 6 }, () => randomHex(16));
-          last = await parallel(6, (i) => register({ body: registerBody({ mac, token: tokens[i] }) }));
-          for (let i = 0; i < last.results.length; i++) {
-            const id = parseJson(last.results[i].text)?.id;
-            if (id) await deleteAgent(id, tokens[i]);
+          last = await parallel(6, () => register({ body: registerBody({ mac }) }));
+          for (const r of last.results) {
+            const id = parseJson(r.text)?.id;
+            if (id) await deleteAgent(id);
           }
           if (last.counts[500]) return { ...last, text: `Runde ${round}: ${last.text}` };
         }

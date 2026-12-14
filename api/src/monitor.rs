@@ -58,7 +58,9 @@ impl Agent {
 
         let k_bytes = self.get_k(state)?;
 
-        let mut mac: Hmac<Sha256> = Hmac::new_from_slice(k_bytes.as_slice()).map_err(|e| Errors::Unknown {e: e.to_string() })?;
+        let mut mac: Hmac<Sha256> = Hmac::new_from_slice(k_bytes.as_slice())
+            .map_err(|e| Errors::Unknown {e: e.to_string() })?;
+        
         mac.update(&self.mac.as_bytes());
         mac.update(timestamp.as_bytes());
         mac.update(path.as_bytes());
@@ -74,7 +76,9 @@ impl Agent {
             None => return Err(Errors::Unknown {e: "no token key in config".to_string()}),
         };
 
-        let mut k: Hmac<Sha256> = Hmac::new_from_slice(token_key.as_slice()).map_err(|e| Errors::Unknown {e: e.to_string() })?;
+        let mut k: Hmac<Sha256> = Hmac::new_from_slice(token_key.as_slice())
+            .map_err(|e| Errors::Unknown {e: e.to_string() })?;
+        
         k.update(self.id.as_bytes());
 
         Ok(k.finalize().into_bytes().to_vec())
@@ -105,7 +109,8 @@ impl HeartbeatResult {
             let now = Local::now();
 
             let since =  now - last_beat;
-            let grace = chrono::Duration::from_std(Duration::from_secs(interval) + timeout).unwrap_or(TimeDelta::new(10, 0).unwrap());
+            let grace = chrono::Duration::from_std(Duration::from_secs(interval) + timeout)
+                .unwrap_or(TimeDelta::new(10, 0).unwrap());
 
             if since > grace {false} else {true}
         }
@@ -160,7 +165,9 @@ impl StratToLoop for MonitorStrat {
 
 impl RecordResult for PingResult {
     fn record_result(self, state: AppState, id: Uuid) -> Result<(), Errors> {
-        let mut map = state.monitor_entries.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+        let mut map = state.monitor_entries.lock()
+            .map_err(|e| Errors::Unknown {e: e.to_string()})?;
+        
         if let Some(entry) = map.get_mut(&id) {
             if entry.history.len() >= HISTORY_LIMIT {
                 entry.history.pop_front();
@@ -174,7 +181,9 @@ impl RecordResult for PingResult {
 
 impl RecordResult for TcpResult {
     fn record_result(self, state: AppState, id: Uuid) -> Result<(), Errors>{
-        let mut map = state.monitor_entries.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+        let mut map = state.monitor_entries.lock()
+            .map_err(|e| Errors::Unknown {e: e.to_string()})?;
+        
         if let Some(entry) = map.get_mut(&id) {
             if entry.history.len() >= HISTORY_LIMIT {
                 entry.history.pop_front();
@@ -188,7 +197,9 @@ impl RecordResult for TcpResult {
 
 impl RecordResult for HttpResult {
     fn record_result(self, state: AppState, id: Uuid) -> Result<(), Errors>{
-        let mut map = state.monitor_entries.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+        let mut map = state.monitor_entries.lock()
+            .map_err(|e| Errors::Unknown {e: e.to_string()})?;
+        
         if let Some(entry) = map.get_mut(&id) {
             if entry.history.len() >= HISTORY_LIMIT {
                 entry.history.pop_front();
@@ -202,7 +213,9 @@ impl RecordResult for HttpResult {
 
 impl RecordResult for HeartbeatResult {
     fn record_result(self, state: AppState, id: Uuid) -> Result<(), Errors> {
-        let mut map = state.monitor_entries.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+        let mut map = state.monitor_entries.lock()
+            .map_err(|e| Errors::Unknown {e: e.to_string()})?;
+        
         if let Some(entry) = map.get_mut(&id) {
             if entry.history.len() >= HISTORY_LIMIT {
                 entry.history.pop_front();
@@ -400,7 +413,8 @@ async fn full_tcp_check(ip: Ipv4Addr, port: u16, state: AppState, entry: Monitor
         Err(_) => PortState::Filtered
     };
 
-    let connect_ms = matches!(port_state, PortState::Open).then(|| start.elapsed().as_secs_f64() * 1000.0);
+    let connect_ms = matches!(port_state, PortState::Open)
+        .then(|| start.elapsed().as_secs_f64() * 1000.0);
 
     let result = TcpResult {
         at: Local::now(),
@@ -449,11 +463,12 @@ async fn check_heartbeat(id: Uuid, state: AppState, timeout: Duration, interval:
     let agent = match state.get_agent_with_id(id) {
         Ok(a) => a,
         Err(e) => {
-            state.logger.runtime_log(&e.to_string(), LoggerMode::Warn);
+            let mode = if matches!(e, Errors::Unknown { .. }) { LoggerMode::Error } else { LoggerMode::Warn };
+            state.logger.runtime_log(&e.to_string(), mode);
             return HeartbeatResult {beat: None, alive: false }
         }
     };
-
+    
     let result = HeartbeatResult::from_agent(agent, timeout, interval);
 
     if entry.logging {

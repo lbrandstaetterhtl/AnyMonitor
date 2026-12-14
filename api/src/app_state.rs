@@ -68,7 +68,9 @@ impl AppState {
         self.db.insert_monitor(entry.clone(), id).await.db_log_and_return(&self.logger)?;
 
         {
-            let mut map = self.monitor_entries.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+            let mut map = self.monitor_entries.lock()
+                .map_err(|e| Errors::Unknown {e: e.to_string()})?;
+
             map.insert(id, entry.clone());
         }
 
@@ -84,7 +86,8 @@ impl AppState {
     }
 
     pub fn get_entry(&self, id: Uuid) -> Result<MonitorEntry, Errors> {
-        let map = self.monitor_entries.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+        let map = self.monitor_entries.lock()
+            .map_err(|e| Errors::Unknown {e: e.to_string()})?;
 
         let Some(entry) = map.get(&id) else {
             return Err(Errors::EntryNotFound { id });
@@ -95,7 +98,8 @@ impl AppState {
 
 
     pub fn get_loop_ct(&self, id: Uuid) -> Result<CancellationToken, Errors> {
-        let loops = self.running_loops.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+        let loops = self.running_loops.lock()
+            .map_err(|e| Errors::Unknown {e: e.to_string()})?;
 
         let Some(running) = loops.iter().find(|l| l.id == id) else {
             return Err(Errors::LoopNotFound { id });
@@ -107,8 +111,11 @@ impl AppState {
     pub async fn stop_monitor(&self, id: Uuid) -> Result<(), Errors> {
         let entry = self.get_entry(id)?;
         {
-            let mut map = self.monitor_entries.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
-            let mut loops = self.running_loops.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+            let mut map = self.monitor_entries.lock()
+                .map_err(|e| Errors::Unknown {e: e.to_string()})?;
+
+            let mut loops = self.running_loops.lock()
+                .map_err(|e| Errors::Unknown {e: e.to_string()})?;
 
             if map.remove(&id).is_none() {
                 return Err(Errors::EntryNotFound { id });
@@ -159,13 +166,15 @@ impl AppState {
         self.db.set_paused(id, true).await.db_log_and_return(&self.logger)?;
 
         {
-            let mut map = self.monitor_entries.lock().map_err(|e| Errors::Unknown { e: e.to_string() })?;
+            let mut map = self.monitor_entries.lock()
+                .map_err(|e| Errors::Unknown { e: e.to_string() })?;
 
             let entry = map.get_mut(&id).ok_or(Errors::EntryNotFound { id })?;
 
             entry.set_paused(true);
 
-            let mut loops = self.running_loops.lock().map_err(|e| Errors::Unknown { e: e.to_string() })?;
+            let mut loops = self.running_loops.lock()
+                .map_err(|e| Errors::Unknown { e: e.to_string() })?;
 
             if let Some(index) = loops.iter().position(|l| l.id == id) {
                 loops.remove(index).ct.cancel();
@@ -189,7 +198,8 @@ impl AppState {
         self.db.set_paused(id, false).await.db_log_and_return(&self.logger)?;
 
         {
-            let mut map = self.monitor_entries.lock().map_err(|e| Errors::Unknown { e: e.to_string() })?;
+            let mut map = self.monitor_entries.lock()
+                .map_err(|e| Errors::Unknown { e: e.to_string() })?;
 
             let entry = map.get_mut(&id).ok_or(Errors::EntryNotFound { id })?;
 
@@ -210,7 +220,9 @@ impl AppState {
 
     fn spawn_loop(&self, id: Uuid, ) -> Result<(), Errors> {
         let strategy = self.get_entry(id)?.strategy;
-        let mut loops = self.running_loops.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+        let mut loops = self.running_loops.lock()
+            .map_err(|e| Errors::Unknown {e: e.to_string()})?;
+
         let ct = self.shutdown.child_token();
         let handle = tokio::spawn(strategy.clone().run_loop(id, self.clone()));
         loops.push(Loop { id, handle, ct });
@@ -234,8 +246,7 @@ impl AppState {
             .iter()
             .find(|a| a.id == id)
             .ok_or(Errors::AgentNotFound { id })?
-            .clone())
-    }
+            .clone()) }
 
     pub fn get_agent_with_mac(&self, mac: String) -> Result<Agent, Errors> {
         let mac = AppState::normalize_mac(mac.as_str());
@@ -256,7 +267,8 @@ impl AppState {
     }
 
     pub fn restore_db_monitors(&self) -> Result<(), Errors> {
-        let to_start: Vec<Uuid> = self.monitor_entries.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?
+        let to_start: Vec<Uuid> = self.monitor_entries.lock()
+            .map_err(|e| Errors::Unknown {e: e.to_string()})?
             .iter()
             .filter(|(_, e)| !e.paused)
             .map(|(id, _)| *id)
@@ -273,7 +285,8 @@ impl AppState {
 
     pub async fn register_agent(&self, hostname: String, mac: String) -> Result<Uuid, Errors> {
         {
-            let agents = self.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+            let agents = self.agents.lock()
+                .map_err(|e| Errors::Unknown {e: e.to_string()})?;
 
             if agents.iter().any(|a| a.mac == mac) {
                 return Err(Errors::AgentAlreadyExists { mac });
@@ -296,7 +309,9 @@ impl AppState {
         self.db.delete_agent(id).await.db_log_and_return(&self.logger)?;
 
         {
-            let mut agents = self.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+            let mut agents = self.agents.lock()
+                .map_err(|e| Errors::Unknown {e: e.to_string()})?;
+
             if let Some(index) = agents.iter().position(|a| a.id == id) {
                 agents.remove(index);
             }
@@ -316,7 +331,9 @@ impl AppState {
 
     pub fn get_all_handles(&self) -> Result<Vec<(Uuid, JoinHandle<Result<(), Errors>>)>, Errors>{
         let handles: Vec<_> = {
-            let mut loops = self.running_loops.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?;
+            let mut loops = self.running_loops.lock()
+                .map_err(|e| Errors::Unknown {e: e.to_string()})?;
+
             loops.drain(..).map(|l| (l.id, l.handle)).collect()
         };
 

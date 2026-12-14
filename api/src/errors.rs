@@ -72,7 +72,7 @@ pub enum Errors {
 impl Errors {
     pub fn to_status_code(&self) -> StatusCode {
         match self {
-            Errors::EntryNotFound {id: _} => StatusCode::NOT_FOUND,
+            Errors::EntryNotFound {..} => StatusCode::NOT_FOUND,
             Errors::LoopNotFound {id: _} => StatusCode::NOT_FOUND,
             Errors::NoApiKey {ip: _, path: _} => StatusCode::UNAUTHORIZED,
             Errors::InvalidApiKey {ip: _, path: _} => StatusCode::UNAUTHORIZED,
@@ -133,21 +133,24 @@ impl<T> LogAndReturn<T> for Result<T, Errors> {
 
     fn db_log_and_return(self, logger: &Logger) -> Result<T, Errors> {
         self.map_err(|e| {
-            logger.db_log(&e.to_string(), LoggerMode::Warn);
+            let mode = if matches!(e, Errors::Unknown { .. }) { LoggerMode::Error } else { LoggerMode::Warn };
+            logger.db_log(&e.to_string(), mode);
             e
         })
     }
 
     fn runtime_log_and_return_anyhow(self, logger: &Logger) -> Result<T, anyhow::Error> {
         self.map_err(|e| {
-            logger.runtime_log(&e.to_string(), LoggerMode::Warn);
+            let mode = if matches!(e, Errors::Unknown { .. }) { LoggerMode::Error } else { LoggerMode::Warn };
+            logger.runtime_log(&e.to_string(), mode);
             anyhow::Error::new(e)
         })
     }
 
     fn runtime_log_and_return(self, logger: &Logger) -> Result<T, Errors> {
         self.map_err(|e| {
-            logger.runtime_log(&e.to_string(), LoggerMode::Warn);
+            let mode = if matches!(e, Errors::Unknown { .. }) { LoggerMode::Error } else { LoggerMode::Warn };
+            logger.runtime_log(&e.to_string(), mode);
             e
         })
     }
