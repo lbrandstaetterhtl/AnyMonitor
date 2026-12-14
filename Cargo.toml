@@ -1,3 +1,3 @@
 [workspace]
-members = ["api", "helpers"]
+members = ["Client", "api", "helpers"]
 resolver = "2"

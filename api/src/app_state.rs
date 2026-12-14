@@ -133,7 +133,7 @@ impl AppState {
 
             match entry.strategy {
                 MonitorStrat::Heartbeat { mac } => {
-                    let _ = match self.get_agent_with_mac(mac) {
+                    match self.get_agent_with_mac(mac) {
                         Ok(_) => {
                             self.logger.monitor_log("agent for this monitor is still available", &entry.log_file, LoggerMode::Info);
                         },
