@@ -1,12 +1,12 @@
 
 #include "smbios_windows.h"
-#include "../../hardware/smbios.h"
+
 
 #include <malloc.h>
 #include <string.h>
 
 
-static DWORD SMBIOS_get_buffer_size(void)
+static DWORD _SMBIOS_get_buffer_size(void)
 {
     DWORD bios_data_size = 0;
 
@@ -18,12 +18,12 @@ static DWORD SMBIOS_get_buffer_size(void)
 }
 
 
-SMBBiosData* SMBIOS_get_tables(void)
+SMBiosData* SMBIOS_get_tables(void)
 {
     
-    DWORD buffer_size = SMBIOS_get_buffer_size();
+    DWORD buffer_size = _SMBIOS_get_buffer_size();
 
-    SMBBiosData* bios_data = NULL;
+    SMBiosData* bios_data = NULL;
     RawSMBIOSDataWindows* windows_tables = malloc((size_t)buffer_size);
 
     if (windows_tables == NULL)
@@ -37,7 +37,7 @@ SMBBiosData* SMBIOS_get_tables(void)
 
     size_t table_length = (size_t)windows_tables->Length;
 
-    bios_data = malloc(sizeof(SMBBiosData) + table_length);
+    bios_data = malloc(sizeof(SMBiosData) + table_length);
 
     if (bios_data == NULL)
         goto error;

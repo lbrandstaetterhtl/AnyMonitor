@@ -2,6 +2,7 @@
 #define SMBIOS_WINDOWS_H
 
 #include <windows.h>
+#include "../../hardware/smbios.h"
 
 struct _RawSMBIOSDataWindows
 {
@@ -15,5 +16,6 @@ struct _RawSMBIOSDataWindows
 
 typedef struct _RawSMBIOSDataWindows RawSMBIOSDataWindows;
 
+SMBiosData* SMBIOS_get_tables(void);
 
 #endif
