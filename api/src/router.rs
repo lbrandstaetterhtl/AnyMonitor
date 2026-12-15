@@ -6,7 +6,6 @@ use axum::http::{header, HeaderMap};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use helpers::logger::{LoggerMode};
-use serde::Serialize;
 use serde_json::{json, Value};
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
@@ -17,14 +16,6 @@ use subtle::ConstantTimeEq;
 async fn root(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Json<Value> {
      state.logger.runtime_log(format!("/ was called from {}", addr.ip()).as_str(), LoggerMode::Info);
     Json(json!({ "message": "OK" }))
-}
-
-#[derive(Serialize)]
-struct ProcessInfo {
-    pid: u32,
-    name: String,
-    memory_mb: f64,
-    cpu_usage_percent: f32
 }
 
 pub fn get_router() -> Router<AppState> {
@@ -41,7 +32,8 @@ pub fn get_router() -> Router<AppState> {
     let agent_routes = Router::new()
         .route("/heartbeat", post(record_heartbeat))
         .route("/register", post(register_agent))
-        .route("/delete/{id}", delete(delete_agent));
+        .route("/delete/{id}", delete(delete_agent))
+        .route("/config/{id}", get(get_agent_config));
 
     Router::new()
         .route("/", get(root))
@@ -98,13 +90,15 @@ async fn status(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(a
         .map_err(|e| Errors::Unknown {e: e.to_string()})
         .runtime_log_and_return(&state.logger)?.len();
 
-    Ok(Json(json!({
-        "uptime_sec": uptime_sec,
-        "process": process,
-        "running_loops": loop_count,
-        "registered_agents": registered_agents,
-        "monitor_entries": monitor_entries_count,
-    })))
+    let resp = StatusResponse {
+        uptime_sec,
+        process,
+        running_loops: loop_count,
+        registered_agents,
+        monitor_entries: monitor_entries_count,
+    };
+
+    Ok(Json(json!(resp)))
 }
 
 async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, Json(req): Json<MonitorReq>) -> Result<Json<Value>, Errors> {
@@ -199,6 +193,7 @@ fn require_agent_token(headers: HeaderMap, state: AppState, addr: SocketAddr, pa
 use crate::errors::{Errors, LogAndReturn};
 use axum::response::{Html, IntoResponse};
 use chrono::{Local};
+use crate::responses::{ProcessInfo, StatusResponse};
 
 async fn ui(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Result<Html<&'static str>, Errors> {
     state.logger.runtime_log(&format!("/ui was called from {}", addr.ip()), LoggerMode::Info);
@@ -310,11 +305,11 @@ async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): Conn
     let pending_reboot = req.pending_reboot;
 
     let beat = Heartbeat {
-        at: Local::now(), 
-        uptime_sec: Some(uptime), 
-        agent_version: Some(agent_version), 
-        last_update: Some(last_update), 
-        logged_in_user, 
+        at: Local::now(),
+        uptime_sec: Some(uptime),
+        agent_version: Some(agent_version),
+        last_update: Some(last_update),
+        logged_in_user,
         pending_reboot
     };
 
@@ -348,7 +343,7 @@ async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): Connec
 
     let agent = state.get_agent_with_id(id)
         .runtime_log_and_return(&state.logger)?;
-    
+
     let k = agent.get_k(&state).runtime_log_and_return(&state.logger)?;
 
     Ok(Json(json!({"message": "agent registered successfully", "id": id, "hmac_k": hex::encode(k)})))
@@ -365,4 +360,15 @@ async fn delete_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectI
     state.logger.runtime_log(&format!("Successfully deleted agent with id {}", id), LoggerMode::Info);
 
     Ok(Json(json!({"message": "successfully deleted agent"})))
+}
+
+async fn get_agent_config(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
+    require_agent_token(headers, state.clone(), addr, format!("/agent/config/{}", id), id)
+        .runtime_log_and_return(&state.logger)?;
+
+    state.logger.runtime_log(&format!("/agent/config/{} was called from {}", id, addr.ip()), LoggerMode::Info);
+
+    let config = state.build_agent_config(&id).runtime_log_and_return(&state.logger)?;
+
+    Ok(Json(json!({"config": config})))
 }

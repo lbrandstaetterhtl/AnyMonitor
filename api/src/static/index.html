@@ -52,7 +52,7 @@
     #responses summary { cursor: pointer; font-variant-numeric: tabular-nums; }
     #responses summary span { margin-right: 12px; }
     #responses pre { margin: 6px 0 4px; padding: 8px; border: 1px solid #8883; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
-    #agentJson { margin: 10px 0; padding: 8px; border: 1px solid #8883; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
+    #agentJson, #configJson { margin: 10px 0; padding: 8px; border: 1px solid #8883; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
     #log { max-height: 320px; overflow: auto; margin: 10px 0 0; padding: 8px; border: 1px solid #8883; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
   </style>
 </head>
@@ -114,12 +114,14 @@
   </form>
   <div id="agentResult" hidden>
     <p class="muted">
-      Startdaten für den Agent. Der Token wird nur jetzt angezeigt, der Server speichert ihn nicht.
+      Startdaten für den Agent. Der Server speichert den Token nicht, er leitet ihn aus der ID ab.
       Erst den Heartbeat-Monitor starten, dann den Agent: Er holt sich mit dem Token einmal seine Config
-      (<code>GET /agent/config/{id}</code>) und schickt danach signierte Heartbeats.
+      (<code>GET /agent/config/{id}</code>, enthält Token, ID, MAC, Hostname und Monitor-Einstellungen)
+      und schickt danach signierte Heartbeats.
       Löschen braucht nur den API-Key. Ist der Monitor pausiert, lehnt der Server Heartbeats mit 406 ab.
     </p>
     <pre id="agentJson"></pre>
+    <pre id="configJson" hidden></pre>
     <form id="agentMonitorForm">
       <label>alle <input id="agentInterval" type="number" min="5" max="3600" value="10" style="width: 60px"> s</label>
       <label>Toleranz <input id="agentTimeout" type="number" min="100" max="15000" step="100" value="5000" style="width: 80px"> ms</label>
@@ -618,6 +620,7 @@
       });
 
       lastAgent = { id: res.id, token: res.hmac_k, mac };
+      $("configJson").hidden = true;
       $("agentJson").textContent =
               JSON.stringify({ server_url: location.origin, agent_id: res.id, token: res.hmac_k }, null, 2) +
               `\n\nStart: python agent.py ${location.origin} ${res.id} ${res.hmac_k}`;
@@ -648,9 +651,20 @@
   }
 
   // 3a. Config abrufen wie der Agent beim ersten Start: GET /agent/config/{id}, signiert, ohne API-Key
+  //     Antwort: {"config": {mac, hostname, agent_auth: {id, agent_token}, agent_config: {interval_sec, strategy, timeout_ms, logging}}}
   $("btnConfig").onclick = async () => {
     if (!lastAgent) return;
-    showAgentResult(await fetchConfig(lastAgent.id, lastAgent.token, lastAgent.mac));
+    const res = await fetchConfig(lastAgent.id, lastAgent.token, lastAgent.mac);
+    const config = parseJson(res.text)?.config;
+    if (res.status === 200 && config) {
+      $("beatResult").textContent = "200 Config erhalten";
+      $("beatResult").className = "ok";
+      $("configJson").textContent = JSON.stringify(config, null, 2);
+      $("configJson").hidden = false;
+    } else {
+      showAgentResult(res);
+      $("configJson").hidden = true;
+    }
   };
 
   // 3b. Heartbeat wie ein Agent schicken: heartbeatPayload() + x-timestamp + x-hmac, ohne API-Key
@@ -672,6 +686,7 @@
       if (selectedId === lastAgent.id) select(null);
       lastAgent = null;
       $("agentJson").textContent = "";
+      $("configJson").hidden = true;
       $("agentResult").hidden = true;
     }
     run(refresh);
@@ -1166,13 +1181,38 @@
 
     // ---- Agent: Config ----
     {
-      name: "Test-Agent: Config abrufen",
-      expect: "mac + interval",
+      name: "Test-Agent: Config abrufen (mac, hostname, agent_config)",
+      expect: "vollständig",
       pass: (res) => {
-        const j = parseJson(res.text);
-        return res.status === 200 && j?.mac?.length === 12 && j?.interval_sec === 5;
+        const c = parseJson(res.text)?.config;
+        const m = c?.agent_config;
+        return res.status === 200
+                && c?.mac === normalizeMac(res.mac)
+                && c?.hostname === res.hostname
+                && m?.interval_sec === 5
+                && m?.timeout_ms === 2000
+                && m?.logging === true
+                && normalizeMac(m?.strategy?.heartbeat?.mac ?? "") === normalizeMac(res.mac);
       },
-      run: () => withAgent(({ id, token, mac }) => fetchConfig(id, token, mac)),
+      run: () => withAgent(async ({ id, token, hostname, mac }) => ({ ...(await fetchConfig(id, token, mac)), hostname, mac })),
+    },
+    {
+      name: "Test-Agent: Config enthält id und Token aus der Registrierung",
+      expect: "id + token",
+      pass: (res) => {
+        const a = parseJson(res.text)?.config?.agent_auth;
+        return res.status === 200 && a?.id === res.id && a?.agent_token === res.token;
+      },
+      run: () => withAgent(async ({ id, token, mac }) => ({ ...(await fetchConfig(id, token, mac)), id, token })),
+    },
+    {
+      name: "Test-Agent: Agent kann mit Token aus der Config signieren",
+      expect: 200,
+      run: () => withAgent(async ({ id, token, mac }) => {
+        const c = parseJson((await fetchConfig(id, token, mac)).text)?.config;
+        if (!c?.agent_auth?.agent_token) return { status: 0, text: "Config ohne agent_token" };
+        return sendBeat(c.agent_auth.id, c.agent_auth.agent_token, c.mac);
+      }),
     },
     { name: "Test-Agent: Config ohne gestarteten Monitor", expect: 404, run: () => withAgent(({ id, token, mac }) => fetchConfig(id, token, mac), { monitor: false }) },
     { name: "Test-Agent: Config mit falschem Token", expect: 401, run: () => withAgent(({ id, mac }) => fetchConfig(id, randomHex(32), mac)) },

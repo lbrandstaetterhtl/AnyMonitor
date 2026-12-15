@@ -1,5 +1,5 @@
 ﻿use crate::errors::{Errors, LogAndReturn};
-use crate::monitor::{Agent, JsonString, Loop, MonitorInfo, MonitorStrat, StratToLoop};
+use crate::monitor::{Agent, AgentAuthConfig, AgentConfig, JsonString, Loop, MonitorConfig, MonitorInfo, MonitorStrat, StratToLoop};
 use crate::monitor::{MonitorEntry};
 use helpers::config::Config;
 use helpers::logger::{Logger, LoggerMode};
@@ -344,5 +344,33 @@ impl AppState {
             && !path.starts_with("//")
             && path.len() <= 255
             && path.chars().all(|c| c.is_ascii_graphic())
+    }
+
+    pub fn build_agent_config(&self, id: &Uuid) -> Result<AgentConfig, Errors> {
+        let entry = match self.get_entry(*id) {
+            Ok(entry) => entry,
+            Err(_) => return Err(Errors::MonitorNotStarted {id: *id})
+        };
+
+        let agent = self.get_agent_with_id(*id)?;
+
+        let monitor_config = MonitorConfig {
+            interval_sec: entry.interval_sec,
+            timeout_ms: entry.timeout.as_millis() as u64,
+            logging: entry.logging
+        };
+
+        let agent_token = agent.get_k(self)?;
+        let auth_config = AgentAuthConfig {
+            id: *id,
+            agent_token: hex::encode(agent_token),
+        };
+
+        Ok(AgentConfig {
+            hostname: agent.hostname,
+            mac: agent.mac,
+            agent_auth: auth_config,
+            agent_config: monitor_config
+        })
     }
 }

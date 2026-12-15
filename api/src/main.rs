@@ -4,6 +4,7 @@ pub mod requests;
 pub mod errors;
 pub mod monitor;
 pub mod db;
+pub mod responses;
 
 use crate::app_state::AppState;
 use helpers::logger::LoggerMode;

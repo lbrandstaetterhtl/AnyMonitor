@@ -67,6 +67,9 @@ pub enum Errors {
 
     #[error("log file not found for id '{id}'")]
     LogFileNotFound { id: Uuid },
+
+    #[error("monitor is not started, pleas start it first (id: '{id}')!")]
+    MonitorNotStarted { id: Uuid },
 }
 
 impl Errors {
@@ -92,6 +95,7 @@ impl Errors {
             Errors::HeartbeatRejected {specification: _} => StatusCode::NOT_ACCEPTABLE,
             Errors::LogFileNotFound {id: _} => StatusCode::NOT_FOUND,
             Errors::UnauthorizedAgent {..} => StatusCode::UNAUTHORIZED,
+            Errors::MonitorNotStarted {id: _} => StatusCode::NOT_FOUND,
         }
     }
 
