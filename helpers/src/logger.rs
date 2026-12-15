@@ -8,6 +8,7 @@ pub struct Logger {
     pub runtime_log: PathBuf,
     pub monitor_log_dir: PathBuf,
     pub db_log: PathBuf,
+    pub access_log: PathBuf,
     pub write_lock: Mutex<()>
 }
 
@@ -56,6 +57,12 @@ impl Logger {
         }
     }
 
+    pub fn access_log(&self, message: &str, mode: LoggerMode) {
+        if let Err(e) = self.write_line(message, Some(self.access_log.clone()), mode) {
+            eprintln!("logger: could not write to {}: {e}", self.access_log.display())
+        }
+    }
+
     fn write_line(&self, message: &str, log_file: Option<PathBuf>, mode: LoggerMode) -> std::io::Result<()> {
         let _guard = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -78,8 +85,8 @@ impl Logger {
         file.write_all(line.as_bytes())
     }
 
-    pub fn new(runtime_log: PathBuf, monitor_log_dir: PathBuf, db_log: PathBuf) -> Self{
+    pub fn new(runtime_log: PathBuf, monitor_log_dir: PathBuf, db_log: PathBuf, access_log: PathBuf) -> Self{
         let mutex = Mutex::new(());
-        Logger {runtime_log,  monitor_log_dir, db_log, write_lock: mutex }
+        Logger {runtime_log,  monitor_log_dir, db_log, write_lock: mutex, access_log }
     }
 }

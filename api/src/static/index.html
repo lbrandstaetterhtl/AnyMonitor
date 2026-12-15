@@ -5,165 +5,260 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AnyMonitor</title>
   <style>
-    :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
-    body { max-width: 1000px; margin: 0 auto; padding: 16px; }
-    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-    h1 { font-size: 20px; margin: 0; }
-    h2 { font-size: 16px; margin: 0 0 10px; }
-    section { border: 1px solid #8884; border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
-    input, select { font: inherit; padding: 4px 8px; }
+    :root {
+      color-scheme: light dark;
+      font: 13px/1.45 system-ui, sans-serif;
+      --line: #8883;
+      --card: #8881;
+      --blue: #2f6fde;
+      --green: #1f8a4c;
+      --red: #d0453c;
+      --amber: #b07d10;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; } /* sonst überschreiben display:flex/grid das hidden-Attribut */
+    body { max-width: 1280px; margin: 0 auto; padding: 12px 16px 32px; }
+    h2 { font-size: 13px; font-weight: 600; margin: 0; }
+    input, select { font: inherit; padding: 3px 6px; border: 1px solid #8886; border-radius: 5px; background: Canvas; color: CanvasText; }
+    code, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 
     /* Knöpfe: blau = Hauptaktion, .secondary = neutral, .danger = Stoppen */
-    button {
-      font: inherit;
-      padding: 4px 12px;
-      border-radius: 6px;
-      border: 1px solid #2f6fde;
-      background: #2f6fde;
-      color: #fff;
-      cursor: pointer;
-    }
-    button:hover { background: #2559b8; border-color: #2559b8; }
-    button.secondary { background: transparent; color: CanvasText; border-color: #8889; }
-    button.secondary:hover { background: #8882; }
-    button.danger { background: transparent; color: #d0453c; border-color: #d0453c; }
-    button.danger:hover { background: #d0453c; color: #fff; }
-    button:disabled,
-    button:disabled:hover {
-      cursor: default;
-      background: transparent;
-      color: GrayText;
-      border: 1px dashed #8889;
-    }
-    form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-variant-numeric: tabular-nums; }
-    th, td { padding: 5px 8px; border-bottom: 1px solid #8883; text-align: left; white-space: nowrap; }
-    th { font-weight: 600; font-size: 12px; }
-    tr.selected { background: #8882; }
+    button { font: inherit; padding: 3px 10px; border-radius: 5px; border: 1px solid var(--blue); background: var(--blue); color: #fff; cursor: pointer; }
+    button:hover { filter: brightness(0.9); }
+    button.secondary { background: transparent; color: CanvasText; border-color: #8887; }
+    button.secondary:hover { background: #8882; filter: none; }
+    button.danger { background: transparent; color: var(--red); border-color: var(--red); }
+    button.danger:hover { background: var(--red); color: #fff; filter: none; }
+    button.small { padding: 1px 8px; font-size: 12px; }
+    button.ghost { background: transparent; border-color: transparent; color: GrayText; padding: 1px 6px; }
+    button.ghost:hover { color: CanvasText; filter: none; }
+    button:disabled, button:disabled:hover { cursor: default; background: transparent; color: GrayText; border: 1px dashed #8889; }
+
+    /* Kopfzeile */
+    .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+    .brand { font-size: 17px; font-weight: 700; }
+    .spacer { flex: 1; }
+    .chk { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    #msg { color: var(--red); min-height: 1.2em; margin: 6px 0; }
+
+    /* Kennzahlen */
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .stat { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+    .stat .label { font-size: 11px; color: GrayText; text-transform: uppercase; letter-spacing: .04em; }
+    .stat .value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .stat .sub { font-size: 11px; }
+    .stat.wide { grid-column: span 2; }
+
+    /* Layout: links Monitore + Details, rechts Agent + Server-Antworten */
+    .grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; align-items: start; }
+    .col { display: grid; gap: 12px; min-width: 0; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .stat.wide { grid-column: auto; } }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+    .card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    #startForm { padding: 8px; margin-bottom: 8px; border: 1px dashed #8886; border-radius: 6px; }
+    .stack { display: grid; gap: 6px; }
+    .stack input { width: 100%; }
+    .hint { font-size: 11px; color: GrayText; margin: 6px 0; }
+
+    /* Tabellen */
+    .scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+    th { font-weight: 600; font-size: 11px; color: GrayText; text-transform: uppercase; letter-spacing: .03em; }
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover { background: #8881; }
+    tr.selected, tr.selected:hover { background: #2f6fde22; }
     .r { text-align: right; }
-    .ok { color: #1f8a4c; font-weight: 600; }
-    .bad { color: #d0453c; font-weight: 600; }
-    .paused { color: #b07d10; font-weight: 600; }
+    .nowrap { white-space: nowrap; }
+    td.wrap { white-space: normal; max-width: 320px; overflow-wrap: anywhere; font-size: 11px; }
+
+    .ok { color: var(--green); font-weight: 600; }
+    .bad { color: var(--red); font-weight: 600; }
+    .paused { color: var(--amber); font-weight: 600; }
     .muted { color: GrayText; }
-    #msg { color: #d0453c; min-height: 1.5em; margin: 8px 0 0; }
-    td.wrap { white-space: normal; max-width: 340px; overflow-wrap: anywhere; font-size: 12px; }
-    #responses { max-height: 320px; overflow: auto; margin-top: 10px; font-size: 12px; }
-    #responses details { border-bottom: 1px solid #8883; padding: 4px 0; }
-    #responses summary { cursor: pointer; font-variant-numeric: tabular-nums; }
-    #responses summary span { margin-right: 12px; }
-    #responses pre { margin: 6px 0 4px; padding: 8px; border: 1px solid #8883; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
-    #agentJson, #configJson { margin: 10px 0; padding: 8px; border: 1px solid #8883; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
-    #log { max-height: 320px; overflow: auto; margin: 10px 0 0; padding: 8px; border: 1px solid #8883; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: GrayText; }
+    .dot.ok { background: var(--green); }
+    .dot.bad { background: var(--red); }
+    .dot.paused { background: var(--amber); }
+
+    /* Details-Tabs */
+    .tabs { display: inline-flex; border: 1px solid #8886; border-radius: 6px; overflow: hidden; }
+    .tab { border: 0; border-radius: 0; background: transparent; color: CanvasText; padding: 2px 10px; }
+    .tab:hover { background: #8882; filter: none; }
+    .tab.active { background: var(--blue); color: #fff; }
+    #detailSub { font-size: 11px; }
+
+    pre { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; background: Canvas; }
+    #agentJson, #configJson { margin: 6px 0; max-height: 200px; overflow: auto; }
+    #log { max-height: 340px; overflow: auto; margin-top: 6px; }
+
+    /* Server-Antworten */
+    #responses { max-height: 300px; overflow: auto; font-size: 11px; }
+    #responses details { border-bottom: 1px solid var(--line); padding: 3px 0; }
+    #responses summary { cursor: pointer; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #responses summary span { margin-right: 8px; }
+    #responses pre { margin: 4px 0; }
+
+    /* Tests (zuklappbar) */
+    details.card > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    details.card > summary::-webkit-details-marker { display: none; }
+    details.card > summary h2::before { content: "▸ "; color: GrayText; }
+    details.card[open] > summary h2::before { content: "▾ "; }
+    #testsTable { margin-top: 8px; max-height: 520px; overflow: auto; }
   </style>
 </head>
 <body>
 
-<header>
-  <h1>AnyMonitor</h1>
-  <label>API-Key <input id="key" type="password" autocomplete="off"></label>
+<header class="top">
+  <span class="brand">AnyMonitor</span>
+  <span id="lastRefresh" class="muted">nicht geladen</span>
+  <span class="spacer"></span>
+  <label class="chk"><input id="autoRefresh" type="checkbox"> Auto (10 s)</label>
+  <button id="btnRefresh">Aktualisieren</button>
+  <input id="key" type="password" autocomplete="off" placeholder="API-Key" style="width: 170px">
 </header>
 <p id="msg"></p>
 
-<section>
-  <h2>Server-Antworten <span class="muted">· neueste oben, Fehler aufgeklappt</span></h2>
-  <button id="btnClearResponses" class="secondary">Leeren</button>
-  <div id="responses"></div>
-</section>
-
-<section>
-  <h2>Status</h2>
-  <button id="btnStatus">Abrufen</button>
-  <span id="status" class="muted"></span>
-</section>
-
-<section>
-  <h2>Monitore <span id="lastRefresh" class="muted">· noch nicht geladen</span></h2>
-  <p><button id="btnRefresh" class="secondary">Daten laden</button></p>
-  <form id="startForm">
-    <select id="strategy">
-      <option value="icmp">ICMP</option>
-      <option value="tcp">TCP</option>
-      <option value="http">HTTP</option>
-      <option value="heartbeat">Heartbeat</option>
-    </select>
-    <input id="target" placeholder="Ziel-IP" value="127.0.0.1">
-    <input id="mac" placeholder="MAC des Agents" hidden>
-    <label id="portLabel" hidden>Port <input id="port" type="number" min="1" max="65535" value="80" style="width: 80px"></label>
-    <label id="pathLabel" hidden>Pfad <input id="path" value="/" style="width: 120px"></label>
-    <label id="httpsLabel" hidden><input id="https" type="checkbox"> HTTPS</label>
-    <label>alle <input id="interval" type="number" min="5" max="3600" value="5" style="width: 60px"> s</label>
-    <label>Timeout <input id="timeout" type="number" min="100" max="15000" step="100" value="2000" style="width: 80px"> ms</label>
-    <label><input id="logging" type="checkbox" checked> Logging</label>
-    <button>Monitor starten</button>
-  </form>
-  <table>
-    <thead>
-    <tr><th>Ziel</th><th>Strategie</th><th class="r">Intervall</th><th>Gestartet von</th><th class="r">Ergebnisse</th><th>Zustand</th><th></th></tr>
-    </thead>
-    <tbody id="monitors"></tbody>
-  </table>
-</section>
-
-<section>
-  <h2>Agent registrieren <span class="muted">· zum Testen auch ohne Agent-Programm</span></h2>
-  <form id="agentForm">
-    <input id="agentHost" placeholder="Hostname" maxlength="50" required>
-    <input id="agentMac" placeholder="MAC, z.B. aa:bb:cc:dd:ee:ff" required>
-    <input id="agentIp" placeholder="IP des Agents" value="127.0.0.1" required style="width: 120px">
-    <button>Registrieren</button>
-  </form>
-  <div id="agentResult" hidden>
-    <p class="muted">
-      Startdaten für den Agent. Der Server speichert den Token nicht, er leitet ihn aus der ID ab.
-      Erst den Heartbeat-Monitor starten, dann den Agent: Er holt sich mit dem Token einmal seine Config
-      (<code>GET /agent/config/{id}</code>, enthält Token, ID, MAC, Hostname und Monitor-Einstellungen)
-      und schickt danach signierte Heartbeats.
-      Löschen braucht nur den API-Key. Ist der Monitor pausiert, lehnt der Server Heartbeats mit 406 ab.
-    </p>
-    <pre id="agentJson"></pre>
-    <pre id="configJson" hidden></pre>
-    <form id="agentMonitorForm">
-      <label>alle <input id="agentInterval" type="number" min="5" max="3600" value="10" style="width: 60px"> s</label>
-      <label>Toleranz <input id="agentTimeout" type="number" min="100" max="15000" step="100" value="5000" style="width: 80px"> ms</label>
-      <label><input id="agentLogging" type="checkbox" checked> Logging</label>
-      <button>Heartbeat-Monitor starten</button>
-      <button type="button" id="btnConfig" class="secondary">Config abrufen wie Agent</button>
-      <button type="button" id="btnBeat" class="secondary">Heartbeat von hier senden</button>
-      <button type="button" id="btnDeleteAgent" class="danger">Agent löschen</button>
-      <span id="beatResult" class="muted"></span>
-    </form>
+<div class="stats">
+  <div class="stat wide">
+    <div class="label">Monitore</div>
+    <div class="value" id="stMonitors">–</div>
+    <div class="sub">
+      <span class="ok"><span id="stUp">0</span> online</span> ·
+      <span class="bad"><span id="stDown">0</span> offline</span> ·
+      <span class="paused"><span id="stPaused">0</span> pausiert</span>
+    </div>
   </div>
-</section>
+  <div class="stat"><div class="label">Agents</div><div class="value" id="stAgents">–</div></div>
+  <div class="stat"><div class="label">Loops</div><div class="value" id="stLoops">–</div></div>
+  <div class="stat"><div class="label">Uptime</div><div class="value" id="stUptime">–</div></div>
+  <div class="stat"><div class="label">RAM</div><div class="value" id="stRam">–</div></div>
+  <div class="stat"><div class="label">CPU</div><div class="value" id="stCpu">–</div></div>
+</div>
 
-<section id="historySection" hidden>
-  <h2>Verlauf <span id="historyTitle" class="muted"></span></h2>
-  <table>
-    <thead id="historyHead"></thead>
-    <tbody id="history"></tbody>
-  </table>
-</section>
+<div class="grid">
+  <div class="col">
+    <section class="card">
+      <div class="card-head">
+        <h2>Monitore</h2>
+        <span class="muted">· Zeile anklicken für Verlauf und Log</span>
+        <span class="spacer"></span>
+        <button id="btnNew" class="secondary small">+ Neuer Monitor</button>
+      </div>
+      <form id="startForm" hidden>
+        <select id="strategy">
+          <option value="icmp">ICMP</option>
+          <option value="tcp">TCP</option>
+          <option value="http">HTTP</option>
+          <option value="heartbeat">Heartbeat</option>
+        </select>
+        <input id="target" placeholder="Ziel-IP" value="127.0.0.1" style="width: 120px">
+        <input id="mac" placeholder="MAC des Agents" hidden>
+        <label id="portLabel" hidden>Port <input id="port" type="number" min="1" max="65535" value="80" style="width: 70px"></label>
+        <label id="pathLabel" hidden>Pfad <input id="path" value="/" style="width: 100px"></label>
+        <label id="httpsLabel" class="chk" hidden><input id="https" type="checkbox"> HTTPS</label>
+        <label>alle <input id="interval" type="number" min="5" max="3600" value="5" style="width: 56px"> s</label>
+        <label>Timeout <input id="timeout" type="number" min="100" max="15000" step="100" value="2000" style="width: 70px"> ms</label>
+        <label class="chk"><input id="logging" type="checkbox" checked> Logging</label>
+        <button>Starten</button>
+      </form>
+      <div class="scroll">
+        <table>
+          <thead>
+          <tr><th>Zustand</th><th>Ziel</th><th>Strategie</th><th class="r">Intervall</th><th class="r">Ergebn.</th><th>Von</th><th></th></tr>
+          </thead>
+          <tbody id="monitors"><tr><td colspan="7" class="muted">API-Key eingeben und aktualisieren.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
 
-<section id="logSection" hidden>
-  <h2>Log <span id="logTitle" class="muted"></span></h2>
-  <button id="btnLogDownload" class="secondary">Herunterladen</button>
-  <label class="inline"><input id="logFollow" type="checkbox" checked> ans Ende springen</label>
-  <pre id="log"></pre>
-</section>
+    <section class="card" id="detailSection" hidden>
+      <div class="card-head">
+        <h2 id="detailTitle"></h2>
+        <span id="detailSub" class="muted mono"></span>
+        <span class="spacer"></span>
+        <div class="tabs">
+          <button class="tab active" data-tab="history">Verlauf</button>
+          <button class="tab" data-tab="log">Log</button>
+        </div>
+        <button id="btnCloseDetail" class="ghost" title="Schließen">✕</button>
+      </div>
+      <div id="historyPane" class="scroll">
+        <table>
+          <thead id="historyHead"></thead>
+          <tbody id="history"></tbody>
+        </table>
+      </div>
+      <div id="logPane" hidden>
+        <form>
+          <button type="button" id="btnLogDownload" class="secondary small">Herunterladen</button>
+          <label class="chk"><input id="logFollow" type="checkbox" checked> ans Ende springen</label>
+        </form>
+        <pre id="log"></pre>
+      </div>
+    </section>
+  </div>
 
-<section>
-  <h2>Fehler testen</h2>
-  <p class="muted">
-    Schickt absichtlich fehlerhafte Requests. „Erwartet“ ist das Verhalten einer sauberen API.
-    Tests mit „Testmonitor“ legen kurz einen Monitor auf 127.0.0.1 an und stoppen ihn danach wieder.
-  </p>
-  <button id="btnRunAll">Alle ausführen</button>
-  <table>
-    <thead>
-    <tr><th>Szenario</th><th class="r">Erwartet</th><th class="r">Erhalten</th><th>Antwort</th><th></th></tr>
-    </thead>
-    <tbody id="tests"></tbody>
-  </table>
-</section>
+  <div class="col">
+    <section class="card">
+      <div class="card-head"><h2>Agent registrieren</h2><span class="muted">· Test ohne Agent-Programm</span></div>
+      <form id="agentForm" class="stack">
+        <input id="agentHost" placeholder="Hostname" maxlength="50" required>
+        <input id="agentMac" placeholder="MAC, z.B. aa:bb:cc:dd:ee:ff" required>
+        <input id="agentIp" placeholder="IP des Agents" value="127.0.0.1" required>
+        <button>Registrieren</button>
+      </form>
+      <div id="agentResult" hidden>
+        <p class="hint">
+          Token wird nicht gespeichert, sondern aus der ID abgeleitet. Ablauf: Heartbeat-Monitor starten →
+          Agent holt einmal <code>GET /agent/config/{id}</code> → signierte Heartbeats. Pausiert = 406.
+        </p>
+        <pre id="agentJson"></pre>
+        <pre id="configJson" hidden></pre>
+        <form id="agentMonitorForm">
+          <label>alle <input id="agentInterval" type="number" min="5" max="3600" value="10" style="width: 56px"> s</label>
+          <label>Toleranz <input id="agentTimeout" type="number" min="100" max="15000" step="100" value="5000" style="width: 70px"> ms</label>
+          <label class="chk"><input id="agentLogging" type="checkbox" checked> Logging</label>
+          <button>Monitor starten</button>
+          <button type="button" id="btnConfig" class="secondary small">Config abrufen</button>
+          <button type="button" id="btnBeat" class="secondary small">Heartbeat senden</button>
+          <button type="button" id="btnDeleteAgent" class="danger small">Löschen</button>
+        </form>
+        <p id="beatResult" class="muted" style="margin: 6px 0 0"></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Server-Antworten</h2><span class="muted">· neueste oben</span>
+        <span class="spacer"></span>
+        <button id="btnClearResponses" class="ghost">Leeren</button>
+      </div>
+      <div id="responses"></div>
+    </section>
+  </div>
+</div>
+
+<details class="card" id="testsCard" style="margin-top: 12px">
+  <summary>
+    <h2>API-Tests</h2>
+    <span id="testSummary"></span>
+  </summary>
+  <div class="card-head" style="margin-top: 8px">
+    <button id="btnRunAll">Alle ausführen</button>
+    <label class="chk"><input id="testOnlyBad" type="checkbox"> nur fehlgeschlagene</label>
+    <span class="muted">„Erwartet“ = Verhalten einer sauberen API. Testmonitore und Test-Agents werden danach wieder entfernt.</span>
+  </div>
+  <div id="testsTable">
+    <table>
+      <thead>
+      <tr><th>Szenario</th><th class="r">Erwartet</th><th class="r">Erhalten</th><th>Antwort</th><th></th></tr>
+      </thead>
+      <tbody id="tests"></tbody>
+    </table>
+  </div>
+</details>
 
 <script>
   const $ = (id) => document.getElementById(id);
@@ -462,17 +557,29 @@
 
   // ---------- Status ----------
 
-  $("btnStatus").onclick = () => run(async () => {
+  async function loadStatus() {
     const s = await api("GET", "/status");
     const p = s.process ?? {};
-    const h = Math.floor(s.uptime_sec / 3600);
-    const m = Math.floor((s.uptime_sec % 3600) / 60);
-    const loops = s.running_loops != null ? ` · Loops ${s.running_loops}` : "";
-    const entries = s.monitor_entries != null ? ` · Monitore ${s.monitor_entries}` : "";
-    const agents = s.registered_agents != null ? ` · Agents ${s.registered_agents}` : "";
-    $("status").textContent =
-            `Uptime ${h}h ${m}m ${s.uptime_sec % 60}s · RAM ${p.memory_mb ?? "–"} MB · CPU ${p.cpu_usage_percent?.toFixed(1) ?? "–"} %${loops}${entries}${agents}`;
-  });
+    $("stUptime").textContent = formatUptime(s.uptime_sec);
+    $("stRam").textContent = p.memory_mb != null ? `${p.memory_mb} MB` : "–";
+    $("stCpu").textContent = p.cpu_usage_percent != null ? `${p.cpu_usage_percent.toFixed(1)} %` : "–";
+    $("stAgents").textContent = s.registered_agents ?? "–";
+    $("stLoops").textContent = s.running_loops ?? "–";
+  }
+
+  // Kachel "Monitore": Anzahl + online / offline / pausiert
+  function renderMonitorStats() {
+    let up = 0, down = 0, paused = 0;
+    for (const m of monitors) {
+      if (m.paused) paused++;
+      else if (m.latest && isOnline(m.latest)) up++;
+      else if (m.latest) down++;
+    }
+    $("stMonitors").textContent = monitors.length;
+    $("stUp").textContent = up;
+    $("stDown").textContent = down;
+    $("stPaused").textContent = paused;
+  }
 
   // ---------- Monitore ----------
 
@@ -483,10 +590,11 @@
   async function refresh() {
     if (!$("key").value) return;
 
-    const { infos } = await api("GET", "/monitor/info/all");
+    const [{ infos }] = await Promise.all([api("GET", "/monitor/info/all"), loadStatus()]);
     monitors = infos;
     renderMonitors();
-    $("lastRefresh").textContent = `· geladen um ${new Date().toLocaleTimeString()}`;
+    renderMonitorStats();
+    $("lastRefresh").textContent = `aktualisiert ${new Date().toLocaleTimeString()}`;
 
     if (selectedId) {
       if (monitors.some((m) => m.id === selectedId)) {
@@ -509,31 +617,33 @@
 
     for (const m of monitors) {
       const tr = tbody.insertRow();
-      if (m.id === selectedId) tr.className = "selected";
+      tr.className = "clickable" + (m.id === selectedId ? " selected" : "");
+      tr.onclick = () => select(m.id);
 
-      cell(tr, targetName(m.strategy));
+      // Zustand: Punkt + Text
+      const [label, cls] = m.paused
+              ? ["pausiert", "paused"]
+              : m.latest
+                      ? [stateLabel(m.latest), isOnline(m.latest) ? "ok" : "bad"]
+                      : ["noch kein Ergebnis", "none"];
+      const state = cell(tr, "");
+      state.append(span("", "dot " + cls), span(label, cls === "none" ? "muted" : cls));
+
+      cell(tr, targetName(m.strategy), "mono");
       cell(tr, strategyName(m.strategy));
       cell(tr, `${m.interval_sec} s`, "r");
-      cell(tr, m.ip_requester ?? "–", "muted");
       cell(tr, m.results ?? "–", "r");
+      cell(tr, m.ip_requester ?? "–", "muted");
 
-      if (m.paused) {
-        cell(tr, "pausiert", "paused");
-      } else if (m.latest) {
-        cell(tr, stateLabel(m.latest), isOnline(m.latest) ? "ok" : "bad");
-      } else {
-        cell(tr, "–", "muted");
-      }
-
-      const actions = cell(tr, "", "r");
+      // Klick auf einen Knopf soll nicht zusätzlich die Zeile auswählen
+      const actions = cell(tr, "", "r nowrap");
+      const onClick = (fn) => (e) => { e.stopPropagation(); run(fn); };
       actions.append(
-              button("Verlauf", () => select(m.id)),
-              " ",
               m.paused
-                      ? button("Fortsetzen", () => run(() => action("resume", m.id)))
-                      : button("Pausieren", () => run(() => action("pause", m.id))),
+                      ? button("Fortsetzen", onClick(() => action("resume", m.id)), "secondary small")
+                      : button("Pause", onClick(() => action("pause", m.id)), "secondary small"),
               " ",
-              button("Stoppen", () => run(() => stop(m.id)), "danger"),
+              button("Stopp", onClick(() => stop(m.id)), "danger small"),
       );
     }
   }
@@ -600,7 +710,15 @@
       });
       await refresh();
       select(res.id);
+      $("startForm").hidden = true;
+      $("btnNew").textContent = "+ Neuer Monitor";
     });
+  };
+
+  $("btnNew").onclick = () => {
+    const form = $("startForm");
+    form.hidden = !form.hidden;
+    $("btnNew").textContent = form.hidden ? "+ Neuer Monitor" : "Abbrechen";
   };
 
   // ---------- Agent ----------
@@ -712,15 +830,13 @@
 
   function select(id) {
     selectedId = id;
-    $("historySection").hidden = !id;
-    $("logSection").hidden = !id;
+    $("detailSection").hidden = !id;
     renderMonitors();
     if (!id) return;
 
     const m = monitors.find((x) => x.id === id);
-    const title = m ? `${targetName(m.strategy)} · ${strategyName(m.strategy)} · alle ${m.interval_sec} s` : id;
-    $("historyTitle").textContent = title;
-    $("logTitle").textContent = title;
+    $("detailTitle").textContent = m ? `${targetName(m.strategy)} · ${strategyName(m.strategy)}` : id;
+    $("detailSub").textContent = m ? `alle ${m.interval_sec} s · ${id}` : "";
     $("history").replaceChildren();
     $("log").textContent = "";
     run(loadHistory);
@@ -1467,6 +1583,7 @@
     const tbody = $("tests");
     for (const s of scenarios) {
       const tr = tbody.insertRow();
+      s.row = tr;
       cell(tr, s.name);
       cell(tr, String(s.expect), "r");
       s.got = cell(tr, "–", "r muted");
@@ -1485,7 +1602,23 @@
     s.got.textContent = `${res.status === 0 ? "keine" : res.status} ${pass ? "✓" : "✗"}`;
     s.got.className = "r " + (pass ? "ok" : "bad");
     s.text.textContent = res.text || "(leer)";
+    s.passed = pass;
+    renderTestSummary();
   }
+
+  // "12 ✓ · 3 ✗ · 15/120 gelaufen" + Filter "nur fehlgeschlagene"
+  function renderTestSummary() {
+    const done = scenarios.filter((s) => s.passed !== undefined);
+    const ok = done.filter((s) => s.passed).length;
+    const bad = done.length - ok;
+    $("testSummary").replaceChildren(
+            span(`${ok} ✓`, "ok"), " · ", span(`${bad} ✗`, bad ? "bad" : "muted"),
+            span(` · ${done.length}/${scenarios.length} gelaufen`, "muted"),
+    );
+    const onlyBad = $("testOnlyBad").checked;
+    for (const s of scenarios) s.row.hidden = onlyBad && s.passed !== false;
+  }
+  $("testOnlyBad").onchange = renderTestSummary;
 
   $("btnRunAll").onclick = async () => {
     const btn = $("btnRunAll");
@@ -1496,14 +1629,34 @@
     }
     btn.textContent = "Alle ausführen";
     btn.disabled = false;
+    $("testsCard").open = true;
     run(refresh);
   };
 
   renderTests();
+  renderTestSummary();
 
-  // ---------- Laden nur auf Knopfdruck ----------
+  // ---------- Tabs, Schließen, Aktualisieren ----------
 
+  function showTab(name) {
+    for (const t of document.querySelectorAll(".tab")) t.classList.toggle("active", t.dataset.tab === name);
+    $("historyPane").hidden = name !== "history";
+    $("logPane").hidden = name !== "log";
+    if (name === "log" && $("logFollow").checked) $("log").scrollTop = $("log").scrollHeight;
+  }
+  for (const t of document.querySelectorAll(".tab")) t.onclick = () => showTab(t.dataset.tab);
+  $("btnCloseDetail").onclick = () => select(null);
+
+  // Laden auf Knopfdruck; Auto-Refresh optional (jede Runde = 2 Requests mit Info-Zeilen im Server-Log)
   $("btnRefresh").onclick = () => run(refresh);
+  let autoTimer = null;
+  $("autoRefresh").onchange = () => {
+    clearInterval(autoTimer);
+    autoTimer = $("autoRefresh").checked
+            ? setInterval(() => { if (!document.hidden) run(refresh); }, 10000)
+            : null;
+  };
+  run(refresh);
 </script>
 
 </body>

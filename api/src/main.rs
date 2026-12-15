@@ -25,7 +25,7 @@ async fn main() -> anyhow::Result<()> {
     let db = Db::open(&config.db_file).await.expect("Couldn't open db file, server didn't start");
 
     let config_arc = Arc::new(config.clone());
-    let logger_arc = Arc::new(Logger::new(config.runtime_log_file, config.monitor_log_dir, config.db_log_file));
+    let logger_arc = Arc::new(Logger::new(config.runtime_log_file, config.monitor_log_dir, config.db_log_file, config.access_log_file));
     let monitors = db.load_monitors().await.runtime_log_and_return_anyhow(&logger_arc)?; 
     let monitor_entries = Arc::new(Mutex::new(monitors));
     let running_loops = Arc::new(Mutex::new(Vec::new()));
@@ -54,6 +54,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let router = router::get_router()
+        .layer(axum::middleware::from_fn_with_state(state.clone(), router::access_log))
         .with_state(state.clone());
 
     let socket_addr = SocketAddr::new(IpAddr::V4(config.address), config.port);
