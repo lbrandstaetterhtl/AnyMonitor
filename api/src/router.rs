@@ -346,7 +346,7 @@ async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): Connec
 
     let k = agent.get_k(&state).runtime_log_and_return(&state.logger)?;
 
-    Ok(Json(json!({"message": "agent registered successfully", "id": id, "hmac_k": hex::encode(k)})))
+    Ok(Json(json!({"message": "agent registered successfully", "id": id, "agent_token": hex::encode(k)})))
 }
 
 async fn delete_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {

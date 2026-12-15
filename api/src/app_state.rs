@@ -1,5 +1,5 @@
 ﻿use crate::errors::{Errors, LogAndReturn};
-use crate::monitor::{Agent, AgentAuthConfig, AgentConfig, JsonString, Loop, MonitorConfig, MonitorInfo, MonitorStrat, StratToLoop};
+use crate::monitor::{ JsonString, MonitorInfo, MonitorStrat, StratToLoop};
 use crate::monitor::{MonitorEntry};
 use helpers::config::Config;
 use helpers::logger::{Logger, LoggerMode};
@@ -14,7 +14,9 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
+use crate::agent::{Agent, AgentAuthConfig, AgentConfig, MonitorConfig};
 use crate::db::Db;
+use crate::loops::Loop;
 
 #[derive(Clone)]
 pub struct AppState {

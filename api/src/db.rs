@@ -6,8 +6,9 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::sqlite::SqliteJournalMode::Wal;
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
+use crate::agent::Agent;
 use crate::errors::Errors;
-use crate::monitor::{Agent, MonitorEntry, MonitorStrat};
+use crate::monitor::{MonitorEntry, MonitorStrat};
 
 #[derive(Clone)]
 pub struct Db {

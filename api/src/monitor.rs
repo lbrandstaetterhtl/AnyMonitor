@@ -3,19 +3,17 @@ use std::future::Future;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
-use chrono::{DateTime, Local, TimeDelta, Utc};
-use hmac::{Hmac, KeyInit, Mac};
+use chrono::{DateTime, Local, TimeDelta};
 use serde::{Deserialize, Serialize};
 use serde_json::{json};
-use sha2::Sha256;
 use tokio::net::TcpStream;
-use tokio::task::JoinHandle;
 use tokio::time::{Interval, MissedTickBehavior};
-use tokio_util::sync::CancellationToken;
 use uuid::{Uuid};
 use helpers::logger::LoggerMode;
+use crate::agent::Agent;
 use crate::app_state::AppState;
-use crate::errors::{Errors, LogAndReturn};
+use crate::errors::{Errors};
+use crate::loops::Loop;
 
 const HISTORY_LIMIT: usize = 100;
 
@@ -34,79 +32,6 @@ pub enum MonitorStrat {
     Http { ip: Ipv4Addr, path: String, port: u16, https: bool},
     Tcp { port: u16, ip: Ipv4Addr},
     Heartbeat {mac: String}
-}
-
-#[derive(Clone)]
-pub struct Agent {
-    pub hostname: String,
-    pub mac: String,
-    pub id: Uuid,
-    pub beat: Option<Heartbeat>,
-    pub last_beat: Option<DateTime<Local>>
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "lowercase")]
-pub struct AgentConfig {
-    pub mac: String,
-    pub hostname: String,
-    pub agent_auth: AgentAuthConfig,
-    pub agent_config: MonitorConfig
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "lowercase")]
-pub struct AgentAuthConfig {
-    pub id: Uuid,
-    pub agent_token: String
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "lowercase")]
-pub struct MonitorConfig {
-    pub interval_sec: u64,
-    pub timeout_ms: u64,
-    pub logging: bool
-}
-
-impl Agent {
-    pub fn verify_hmac(&self, hmac_hex: String, timestamp: String, state: &AppState, path: String, ip: IpAddr) -> Result<(), Errors> {
-        let Ok(ts) = timestamp.parse::<i64>() else {
-            return Err(Errors::UnauthorizedAgent { path, ip });
-        };
-        if Utc::now().timestamp().abs_diff(ts) > 60 {
-            return Err(Errors::UnauthorizedAgent { path, ip });
-        }
-
-        let hmac = hex::decode(&hmac_hex).map_err(|_| Errors::UnauthorizedAgent {path: path.clone(), ip })?;
-
-        let k_bytes = self.get_k(state)?;
-
-        let mut mac: Hmac<Sha256> = Hmac::new_from_slice(k_bytes.as_slice())
-            .map_err(|e| Errors::Unknown {e: e.to_string() })?;
-
-        mac.update(&self.mac.as_bytes());
-        mac.update(timestamp.as_bytes());
-        mac.update(path.as_bytes());
-
-        mac.verify_slice(&hmac).map_err(|_| Errors::UnauthorizedAgent {path: path.clone(), ip})?;
-
-        Ok(())
-    }
-
-    pub fn get_k(&self, state: &AppState) -> Result<Vec<u8>, Errors> {
-        let token_key = match state.config.token_key {
-            Some(k) => k,
-            None => return Err(Errors::Unknown {e: "no token key in config".to_string()}),
-        };
-
-        let mut k: Hmac<Sha256> = Hmac::new_from_slice(token_key.as_slice())
-            .map_err(|e| Errors::Unknown {e: e.to_string() })?;
-
-        k.update(self.id.as_bytes());
-
-        Ok(k.finalize().into_bytes().to_vec())
-    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -422,7 +347,7 @@ pub async fn full_icmp_check(ip: Ipv4Addr, timeout: Duration, state: AppState, e
     result
 }
 
-async fn full_tcp_check(ip: Ipv4Addr, port: u16, state: AppState, entry: MonitorEntry, timeout: Duration) -> TcpResult {
+pub async fn full_tcp_check(ip: Ipv4Addr, port: u16, state: AppState, entry: MonitorEntry, timeout: Duration) -> TcpResult {
     let addr = SocketAddr::new(IpAddr::V4(ip), port);
     let start = Instant::now();
 
@@ -454,7 +379,7 @@ async fn full_tcp_check(ip: Ipv4Addr, port: u16, state: AppState, entry: Monitor
     result
 }
 
-async fn full_http_check(client: &reqwest::Client, ip: Ipv4Addr, port: u16, path: &str, https: bool, state: AppState, entry: MonitorEntry, timeout: Duration) -> HttpResult {
+pub async fn full_http_check(client: &reqwest::Client, ip: Ipv4Addr, port: u16, path: &str, https: bool, state: AppState, entry: MonitorEntry, timeout: Duration) -> HttpResult {
     let scheme = if https { "https" } else { "http" };
     let url = format!("{scheme}://{ip}:{port}{path}");
     let start = Instant::now();
@@ -483,7 +408,7 @@ async fn full_http_check(client: &reqwest::Client, ip: Ipv4Addr, port: u16, path
     result
 }
 
-async fn check_heartbeat(id: Uuid, state: AppState, timeout: Duration, interval: u64, entry: MonitorEntry) -> HeartbeatResult {
+pub async fn check_heartbeat(id: Uuid, state: AppState, timeout: Duration, interval: u64, entry: MonitorEntry) -> HeartbeatResult {
     let agent = match state.get_agent_with_id(id) {
         Ok(a) => a,
         Err(e) => {
@@ -500,96 +425,4 @@ async fn check_heartbeat(id: Uuid, state: AppState, timeout: Duration, interval:
     }
 
     result
-}
-
-pub struct Loop {
-    pub id: Uuid,
-    pub ct: CancellationToken,
-    pub handle: JoinHandle<Result<(), Errors>>
-}
-impl Loop {
-    pub async fn icmp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr) -> Result<(), Errors>{
-        let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
-        let mut ticker = entry.get_ticker();
-        let ct = state.get_loop_ct(*id).runtime_log_and_return(&state.logger)?;
-
-        let timeout = entry.timeout;
-
-        loop {
-            tokio::select! {
-                _ = ct.cancelled() => return Ok(()),
-                _ = ticker.tick() => {
-                    let result = full_icmp_check(ip, timeout, state.clone(), entry.clone()).await;
-
-                    result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
-                }
-            }
-        }
-    }
-
-    pub async fn tcp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr, port: u16) -> Result<(), Errors> {
-        let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
-        let mut ticker = entry.get_ticker();
-        let ct = state.get_loop_ct(*id).runtime_log_and_return(&state.logger)?;
-
-        let timeout = entry.timeout;
-
-        loop {
-            tokio::select! {
-                _ = ct.cancelled() => return Ok(()),
-                _ = ticker.tick() => {
-                    let result = full_tcp_check(ip, port, state.clone(), entry.clone(), timeout).await;
-
-                    result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
-                }
-            }
-        }
-    }
-
-    pub async fn http_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr, port: u16, path: String, https: bool) -> Result<(), Errors> {
-        let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
-        let mut ticker = entry.get_ticker();
-        let ct = state.get_loop_ct(*id).runtime_log_and_return(&state.logger)?;
-
-        let timeout = entry.timeout;
-
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent("AnyMonitor/0.1")
-            .build()
-            .map_err(|e| Errors::Unknown { e: e.to_string() })
-            .runtime_log_and_return(&state.logger)?;
-
-        loop {
-            tokio::select! {
-                _ = ct.cancelled() => return Ok(()),
-                _ = ticker.tick() => {
-                    let result = full_http_check(&client, ip, port, path.as_str(), https, state.clone(), entry.clone(), timeout).await;
-
-                    result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
-                }
-            }
-        }
-    }
-
-    pub async fn heartbeat_loop(state: &AppState, id: &Uuid) -> Result<(), Errors> {
-        let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
-        let mut ticker = entry.get_ticker();
-        let ct = state.get_loop_ct(*id).runtime_log_and_return(&state.logger)?;
-
-        let timeout = entry.timeout;
-
-        ticker.tick().await;
-
-        loop {
-            tokio::select! {
-                _ = ct.cancelled() => return Ok(()),
-                _ = ticker.tick() => {
-                    let result = check_heartbeat(*id, state.clone(), timeout, entry.interval_sec, entry.clone()).await;
-
-                    result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
-                }
-            }
-        }
-    }
 }

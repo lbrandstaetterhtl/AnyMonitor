@@ -605,9 +605,9 @@
 
   // ---------- Agent ----------
 
-  let lastAgent = null; // { id, token, mac } des zuletzt hier registrierten Agents (token = hmac_k als Hex)
+  let lastAgent = null; // { id, token, mac } des zuletzt hier registrierten Agents (token = agent_token als Hex)
 
-  // 1. Agent registrieren: {hostname, mac, ip_address} → {id, hmac_k}
+  // 1. Agent registrieren: {hostname, mac, ip_address} → {id, agent_token}
   $("agentForm").onsubmit = (e) => {
     e.preventDefault();
     run(async () => {
@@ -619,11 +619,11 @@
         ip_address: $("agentIp").value.trim(),
       });
 
-      lastAgent = { id: res.id, token: res.hmac_k, mac };
+      lastAgent = { id: res.id, token: res.agent_token, mac };
       $("configJson").hidden = true;
       $("agentJson").textContent =
-              JSON.stringify({ server_url: location.origin, agent_id: res.id, token: res.hmac_k }, null, 2) +
-              `\n\nStart: python agent.py ${location.origin} ${res.id} ${res.hmac_k}`;
+              JSON.stringify({ server_url: location.origin, agent_id: res.id, token: res.agent_token }, null, 2) +
+              `\n\nStart: python agent.py ${location.origin} ${res.id} ${res.agent_token}`;
       $("beatResult").textContent = "";
       $("agentResult").hidden = false;
     });
@@ -651,7 +651,7 @@
   }
 
   // 3a. Config abrufen wie der Agent beim ersten Start: GET /agent/config/{id}, signiert, ohne API-Key
-  //     Antwort: {"config": {mac, hostname, agent_auth: {id, agent_token}, agent_config: {interval_sec, strategy, timeout_ms, logging}}}
+  //     Antwort: {"config": {mac, hostname, agent_auth: {id, agent_token}, agent_config: {interval_sec, timeout_ms, logging}}}
   $("btnConfig").onclick = async () => {
     if (!lastAgent) return;
     const res = await fetchConfig(lastAgent.id, lastAgent.token, lastAgent.mac);
@@ -952,8 +952,11 @@
 
     const reg = await register({ body: registerBody({ hostname, mac }) });
     const id = parseJson(reg.text)?.id;
-    const token = parseJson(reg.text)?.hmac_k;
-    if (!id || !token) return { status: reg.status, text: "Test-Agent konnte nicht registriert werden: " + reg.text };
+    const token = parseJson(reg.text)?.agent_token;
+    if (!id || !token) {
+      if (id) await deleteAgent(id); // registriert, aber Antwort ohne Token: trotzdem aufräumen
+      return { status: 0, text: "Test-Agent konnte nicht registriert werden: " + reg.text };
+    }
 
     try {
       if (monitor) {
@@ -1043,11 +1046,11 @@
     // ---- Agent: Registrierung ----
     { name: "Agent registrieren ohne API-Key", expect: 401, run: () => register({ key: null, body: registerBody() }) },
     {
-      name: "Agent registrieren: Antwort enthält id und hmac_k (64 Hex)",
-      expect: "id + hmac_k",
+      name: "Agent registrieren: Antwort enthält id und agent_token (64 Hex)",
+      expect: "id + agent_token",
       pass: (res) => {
         const j = parseJson(res.text);
-        return res.status === 200 && typeof j?.id === "string" && /^[0-9a-f]{64}$/.test(j?.hmac_k ?? "");
+        return res.status === 200 && typeof j?.id === "string" && /^[0-9a-f]{64}$/.test(j?.agent_token ?? "");
       },
       run: async () => {
         const res = await register({ body: registerBody() });
@@ -1191,8 +1194,7 @@
                 && c?.hostname === res.hostname
                 && m?.interval_sec === 5
                 && m?.timeout_ms === 2000
-                && m?.logging === true
-                && normalizeMac(m?.strategy?.heartbeat?.mac ?? "") === normalizeMac(res.mac);
+                && m?.logging === true;
       },
       run: () => withAgent(async ({ id, token, hostname, mac }) => ({ ...(await fetchConfig(id, token, mac)), hostname, mac })),
     },
@@ -1348,7 +1350,7 @@
         const res = await register({ body: registerBody({ hostname, mac }) });
         const j = parseJson(res.text);
         if (j?.id) await deleteAgent(j.id);
-        return { ...res, newToken: !!j?.hmac_k && j.hmac_k !== token };
+        return { ...res, newToken: !!j?.agent_token && j.agent_token !== token };
       }, { monitor: false }),
     },
 
