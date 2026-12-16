@@ -1,5 +1,5 @@
 ﻿use crate::app_state::AppState;
-use crate::monitor::{ Heartbeat, MonitorInfo, MonitorStrat};
+use crate::monitor::{ MonitorInfo, MonitorStrat};
 use crate::requests::{AgentReq, CheckReq, HeartBeatReq, MonitorReq};
 use axum::extract::{ConnectInfo, Path, Request, State};
 use axum::http::{header, HeaderMap};
@@ -186,6 +186,7 @@ fn require_agent_token(headers: HeaderMap, state: AppState, addr: SocketAddr, pa
 use crate::errors::{Errors, LogAndReturn};
 use axum::response::{Html, IntoResponse, Response};
 use chrono::{Local};
+use crate::checks::Heartbeat;
 use crate::responses::{ProcessInfo, StatusResponse};
 
 async fn ui(State(_): State<AppState>, ConnectInfo(_): ConnectInfo<SocketAddr>) -> Result<Html<&'static str>, Errors> {
@@ -347,14 +348,14 @@ async fn get_agent_config(State(state): State<AppState>, ConnectInfo(addr): Conn
     Ok(Json(json!({"config": config})))
 }
 
-pub async fn access_log(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, req: Request, next: Next, ) -> Response {
+pub async fn access_log(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, req: Request, next: Next) -> Response {
     let method = req.method().clone();
     let path = req.uri().path().to_string();
     let start = Instant::now();
 
-    let res = next.run(req).await;
+    let resp = next.run(req).await;
 
-    let status = res.status();
+    let status = resp.status();
     let mode = if status.is_server_error() {
         LoggerMode::Error
     }
@@ -366,9 +367,16 @@ pub async fn access_log(State(state): State<AppState>, ConnectInfo(addr): Connec
     };
 
     state.logger.access_log(
-        &format!("{method} {path} -> {} | {} | {} ms", status.as_u16(), addr.ip(), start.elapsed().as_millis()),
+        &format!(
+            "{:<6} | {:<54} | {:>3} | {:<15} | {:>5} ms",
+            method.as_str(),
+            path,
+            status.as_u16(),
+            addr.ip().to_string(),
+            start.elapsed().as_millis()
+        ),
         mode,
     );
 
-    res
+    resp
 }

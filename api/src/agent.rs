@@ -5,8 +5,8 @@ use serde::Serialize;
 use sha2::Sha256;
 use uuid::Uuid;
 use crate::app_state::AppState;
+use crate::checks::Heartbeat;
 use crate::errors::Errors;
-use crate::monitor::Heartbeat;
 
 #[derive(Clone)]
 pub struct Agent {

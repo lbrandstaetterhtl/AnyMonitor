@@ -7,6 +7,7 @@ pub mod db;
 pub mod responses;
 pub mod loops;
 pub mod agent;
+pub mod checks;
 
 use crate::app_state::AppState;
 use helpers::logger::LoggerMode;

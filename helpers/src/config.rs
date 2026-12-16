@@ -61,7 +61,7 @@ impl Config {
         let monitor_log_dir = config_path.parent().unwrap().join("monitors");
         let db_file = env::current_dir().unwrap().join("anymonitor.db");
         let db_log_file = config_path.parent().unwrap().join("db.log");
-        let access_log_file = config_path.parent().unwrap().join("access_log.log");
+        let access_log_file = config_path.parent().unwrap().join("access.log");
 
         Config {runtime_log_file, monitor_log_dir, address: Ipv4Addr::new(127, 0, 0, 1), port: 8000, api_key: String::from(""), db_file, db_log_file, token_key: None, access_log_file}
     }

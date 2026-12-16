@@ -1,17 +1,23 @@
-﻿use std::net::Ipv4Addr;
+﻿use std::future::Future;
+use std::net::Ipv4Addr;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use crate::app_state::AppState;
 use crate::errors::{Errors, LogAndReturn};
-use crate::monitor;
-use crate::monitor::RecordResult;
+use crate::{checks};
+use crate::checks::RecordResult;
+
+pub trait StratToLoop {
+    fn run_loop(self, id: Uuid, state: AppState) -> impl Future<Output = Result<(), Errors>> + Send;
+}
 
 pub struct Loop {
     pub id: Uuid,
     pub ct: CancellationToken,
     pub handle: JoinHandle<Result<(), Errors>>
 }
+
 impl Loop {
     pub async fn icmp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr) -> Result<(), Errors>{
         let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
@@ -24,7 +30,7 @@ impl Loop {
             tokio::select! {
                 _ = ct.cancelled() => return Ok(()),
                 _ = ticker.tick() => {
-                    let result = monitor::full_icmp_check(ip, timeout, state.clone(), entry.clone()).await;
+                    let result = checks::full_icmp_check(ip, timeout, state.clone(), entry.clone()).await;
 
                     result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
                 }
@@ -43,7 +49,7 @@ impl Loop {
             tokio::select! {
                 _ = ct.cancelled() => return Ok(()),
                 _ = ticker.tick() => {
-                    let result = monitor::full_tcp_check(ip, port, state.clone(), entry.clone(), timeout).await;
+                    let result = checks::full_tcp_check(ip, port, state.clone(), entry.clone(), timeout).await;
 
                     result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
                 }
@@ -69,7 +75,7 @@ impl Loop {
             tokio::select! {
                 _ = ct.cancelled() => return Ok(()),
                 _ = ticker.tick() => {
-                    let result = monitor::full_http_check(&client, ip, port, path.as_str(), https, state.clone(), entry.clone(), timeout).await;
+                    let result = checks::full_http_check(&client, ip, port, path.as_str(), https, state.clone(), entry.clone(), timeout).await;
 
                     result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
                 }
@@ -90,7 +96,7 @@ impl Loop {
             tokio::select! {
                 _ = ct.cancelled() => return Ok(()),
                 _ = ticker.tick() => {
-                    let result = monitor::check_heartbeat(*id, state.clone(), timeout, entry.interval_sec, entry.clone()).await;
+                    let result = checks::check_heartbeat(*id, state.clone(), timeout, entry.interval_sec, entry.clone()).await;
 
                     result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
                 }

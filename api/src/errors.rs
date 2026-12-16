@@ -137,8 +137,10 @@ impl<T> LogAndReturn<T> for Result<T, Errors> {
 
     fn db_log_and_return(self, logger: &Logger) -> Result<T, Errors> {
         self.map_err(|e| {
-            let mode = if matches!(e, Errors::Unknown { .. }) { LoggerMode::Error } else { LoggerMode::Warn };
-            logger.db_log(&e.to_string(), mode);
+            if !matches!(e, Errors::AgentAlreadyExists { .. } | Errors::EntryAlreadyExists { .. }) {
+                let mode = if matches!(e, Errors::Unknown { .. }) { LoggerMode::Error } else { LoggerMode::Warn };
+                logger.db_log(&e.to_string(), mode);
+            }
             e
         })
     }
