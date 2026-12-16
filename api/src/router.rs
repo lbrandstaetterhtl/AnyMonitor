@@ -39,8 +39,7 @@ pub fn get_router() -> Router<AppState> {
     let agent_routes = Router::new()
         .route("/heartbeat", post(record_heartbeat))
         .route("/register", post(register_agent))
-        .route("/delete/{id}", delete(delete_agent))
-        .route("/config/{id}", get(get_agent_config));
+        .route("/delete/{id}", delete(delete_agent));
 
     Router::new()
         .route("/", get(root))
@@ -426,19 +425,6 @@ async fn delete_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectI
     state.logger.runtime_log(&format!("Successfully deleted agent with id {}", id), LoggerMode::Info);
 
     Ok(Json(json!({"message": "successfully deleted agent"})))
-}
-
-/// GET /agent/config/{id}:
-/// 1. Check signature for the id in the path
-/// 2. Build config (no monitor -> MonitorNotStarted)
-/// 3. Return {"config": ...}
-async fn get_agent_config(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
-    require_agent_token(headers, state.clone(), addr, format!("/agent/config/{}", id), id)
-        .runtime_log_and_return(&state.logger)?;
-
-    let config = state.build_agent_config(&id).runtime_log_and_return(&state.logger)?;
-
-    Ok(Json(json!({"config": config})))
 }
 
 /// Access-log middleware (runs around every request, also 404/405 and extractor errors):

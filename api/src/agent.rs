@@ -1,7 +1,6 @@
 ﻿use std::net::IpAddr;
 use chrono::{DateTime, Local, Utc};
 use hmac::{Hmac, KeyInit, Mac};
-use serde::Serialize;
 use sha2::Sha256;
 use uuid::Uuid;
 use crate::app_state::AppState;
@@ -15,30 +14,6 @@ pub struct Agent {
     pub id: Uuid,
     pub beat: Option<Heartbeat>,
     pub last_beat: Option<DateTime<Local>>
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "lowercase")]
-pub struct AgentConfig {
-    pub mac: String,
-    pub hostname: String,
-    pub agent_auth: AgentAuthConfig,
-    pub agent_config: MonitorConfig
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "lowercase")]
-pub struct AgentAuthConfig {
-    pub id: Uuid,
-    pub agent_token: String
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "lowercase")]
-pub struct MonitorConfig {
-    pub interval_sec: u64,
-    pub timeout_ms: u64,
-    pub logging: bool
 }
 
 impl Agent {

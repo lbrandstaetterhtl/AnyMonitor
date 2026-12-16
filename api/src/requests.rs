@@ -1,4 +1,5 @@
-﻿use std::net::IpAddr;
+﻿use std::collections::HashMap;
+use std::net::IpAddr;
 use chrono::{DateTime, Local};
 use crate::monitor::MonitorStrat;
 use serde::{Deserialize, Serialize};
@@ -75,6 +76,10 @@ pub struct HeartBeatReq {
     pub last_update: DateTime<Local>,
     pub pending_reboot: bool,
     pub logged_in_user: String,
+    pub cpu_usage: f32,
+    pub ram_usage: f32,
+    pub pending_update: bool,
+    pub volume_storage: HashMap<String, f32>,
     pub id: Uuid,
     pub mac: String
 }

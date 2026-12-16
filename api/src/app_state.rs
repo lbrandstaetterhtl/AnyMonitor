@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
-use crate::agent::{Agent, AgentAuthConfig, AgentConfig, MonitorConfig};
+use crate::agent::{Agent};
 use crate::checks::JsonString;
 use crate::db::Db;
 use crate::loops::{Loop, StratToLoop};
@@ -434,39 +434,5 @@ impl AppState {
             && !path.starts_with("//")
             && path.len() <= 255
             && path.chars().all(|c| c.is_ascii_graphic())
-    }
-
-    /// Build config for an agent:
-    /// 1. Get monitor entry (none -> MonitorNotStarted)
-    /// 2. Get agent (none -> AgentNotFound)
-    /// 3. Build MonitorConfig from entry (interval, timeout, logging)
-    /// 4. Derive agent key K and encode as hex
-    /// 5. Return AgentConfig (hostname, mac, auth, monitor config)
-    pub fn build_agent_config(&self, id: &Uuid) -> Result<AgentConfig, Errors> {
-        let entry = match self.get_entry(*id) {
-            Ok(entry) => entry,
-            Err(_) => return Err(Errors::MonitorNotStarted {id: *id})
-        };
-
-        let agent = self.get_agent_with_id(*id)?;
-
-        let monitor_config = MonitorConfig {
-            interval_sec: entry.interval_sec,
-            timeout_ms: entry.timeout.as_millis() as u64,
-            logging: entry.logging
-        };
-
-        let agent_token = agent.get_k(self)?;
-        let auth_config = AgentAuthConfig {
-            id: *id,
-            agent_token: hex::encode(agent_token),
-        };
-
-        Ok(AgentConfig {
-            hostname: agent.hostname,
-            mac: agent.mac,
-            agent_auth: auth_config,
-            agent_config: monitor_config
-        })
     }
 }

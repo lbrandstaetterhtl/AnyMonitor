@@ -17,6 +17,9 @@ pub struct Config {
 }
 
 impl Config {
+    /// Get path of the system config file:
+    /// 1. Windows: %PROGRAMDATA%\AnyMonitor\config.json (fallback C:\ProgramData)
+    /// 2. Other: /etc/anymonitor/config.json
     fn system_config_path() -> PathBuf {
         if cfg!(windows) {
             let base = std::env::var("PROGRAMDATA").unwrap_or_else(|_| r"C:\ProgramData".into());
@@ -25,15 +28,25 @@ impl Config {
             PathBuf::from("/etc/anymonitor/config.json")
         }
     }
-    
+
+    /// Save config:
+    /// 1. Get config path
+    /// 2. Serialize config as pretty JSON (error -> String error)
+    /// 3. Write file (error -> String error)
     pub fn save(&self) -> Result<(), String> {
         let config_path = Self::system_config_path();
-        
+
         let str_content = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        
+
         fs::write(config_path, str_content).map_err(|e| e.to_string())
     }
 
+    /// Load config:
+    /// 1. Get config path
+    /// 2. Create config directory if it doesn't exist (error -> String error)
+    /// 3. No config file: build default config, save it, return it (token_key is None -> server won't start)
+    /// 4. Read file (error -> String error)
+    /// 5. Parse JSON (missing or wrong field -> String error)
     pub fn load() -> Result<Self, String> {
         let path = Self::system_config_path();
 
@@ -46,7 +59,7 @@ impl Config {
         if !path.exists() {
             let config = Self::default();
             config.save()?;
-            
+
             return Ok(config)
         }
 
@@ -55,6 +68,10 @@ impl Config {
         serde_json::from_str(&content).map_err(|e| e.to_string())
     }
 
+    /// Build default config:
+    /// 1. runtime.log, monitors/, db.log, access.log next to the config file
+    /// 2. anymonitor.db in the current working directory (no working dir -> panic)
+    /// 3. Address 127.0.0.1, port 8000, empty api_key, no token_key
     fn default() -> Self {
         let config_path = Self::system_config_path();
         let runtime_log_file = config_path.parent().unwrap().join("runtime.log");
