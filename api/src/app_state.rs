@@ -92,7 +92,7 @@ impl AppState {
         let info = MonitorInfo::from_entry(id, &entry);
         if entry.logging {
             self.logger.monitor_log(&format!("monitor with id '{}' started successfully", id), &entry.log_file, LoggerMode::Info);
-            self.logger.monitor_log(info.to_json_string().as_str(), &entry.log_file, LoggerMode::Info);
+            self.logger.monitor_log(info.to_json_string("info").as_str(), &entry.log_file, LoggerMode::Info);
         }
 
         Ok(id)

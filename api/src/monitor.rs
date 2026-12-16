@@ -3,11 +3,10 @@ use std::future::Future;
 use std::net::{Ipv4Addr};
 use std::time::{Duration};
 use serde::{Deserialize, Serialize};
-use serde_json::{json};
 use tokio::time::{Interval, MissedTickBehavior};
 use uuid::{Uuid};
 use crate::app_state::AppState;
-use crate::checks::{CheckResult, JsonString};
+use crate::checks::{CheckResult};
 use crate::errors::{Errors};
 use crate::loops::{Loop, StratToLoop};
 
@@ -80,16 +79,6 @@ pub struct MonitorInfo {
     pub results: usize,
     pub latest: Option<CheckResult>,
     pub paused: bool
-}
-
-impl JsonString for MonitorInfo {
-    /// Serialize monitor info:
-    /// 1. Wrap in {"info": ...}
-    /// 2. Serialize pretty (on error -> empty string)
-    fn to_json_string(&self) -> String {
-        let json = json!({ "info": self });
-        serde_json::to_string_pretty(&json).unwrap_or_default()
-    }
 }
 
 impl MonitorInfo {

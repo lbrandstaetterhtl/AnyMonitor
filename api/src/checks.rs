@@ -82,6 +82,17 @@ pub enum HttpError {
     Other(String),
 }
 
+/// Serialize a value as pretty JSON string:
+/// 1. Wrap in {key: ...}
+/// 2. Serialize pretty (on error -> empty string)
+pub trait JsonString: Serialize {
+    fn to_json_string(&self, key: &str) -> String {
+        serde_json::to_string_pretty(&json!({ key: self })).unwrap_or_default()
+    }
+}
+
+impl<T: Serialize> JsonString for T {}
+
 impl HeartbeatResult {
     /// Build heartbeat result from agent state:
     /// 1. Agent has a beat: grace = interval + timeout (fallback 10 s), alive if time since last_beat <= grace
@@ -105,51 +116,6 @@ impl HeartbeatResult {
         if !alive {beat = None}
 
         HeartbeatResult {beat, alive}
-    }
-}
-
-/// Serialize a result/info as pretty JSON string
-pub trait JsonString {
-    fn to_json_string(&self) -> String;
-}
-
-impl JsonString for TcpResult {
-    /// Serialize result:
-    /// 1. Wrap in {"result": ...}
-    /// 2. Serialize pretty (on error -> empty string)
-    fn to_json_string(&self) -> String {
-        let json = json!({ "result": self });
-        serde_json::to_string_pretty(&json).unwrap_or_default()
-    }
-}
-
-impl JsonString for HttpResult {
-    /// Serialize result:
-    /// 1. Wrap in {"result": ...}
-    /// 2. Serialize pretty (on error -> empty string)
-    fn to_json_string(&self) -> String {
-        let json = json!({ "result": self });
-        serde_json::to_string_pretty(&json).unwrap_or_default()
-    }
-}
-
-impl JsonString for PingResult {
-    /// Serialize result:
-    /// 1. Wrap in {"result": ...}
-    /// 2. Serialize pretty (on error -> empty string)
-    fn to_json_string(&self) -> String {
-        let json = json!({ "result": self });
-        serde_json::to_string_pretty(&json).unwrap_or_default()
-    }
-}
-
-impl JsonString for HeartbeatResult {
-    /// Serialize result:
-    /// 1. Wrap in {"result": ...}
-    /// 2. Serialize pretty (on error -> empty string)
-    fn to_json_string(&self) -> String {
-        let json = json!({ "result": self });
-        serde_json::to_string_pretty(&json).unwrap_or_default()
     }
 }
 
@@ -302,7 +268,7 @@ pub async fn full_icmp_check(ip: Ipv4Addr, timeout: Duration, state: AppState, e
     };
 
     if entry.logging {
-        state.logger.monitor_log(&result.to_json_string(), &entry.log_file, LoggerMode::Info);
+        state.logger.monitor_log(&result.to_json_string("result"), &entry.log_file, LoggerMode::Info);
     }
 
     result
@@ -343,7 +309,7 @@ pub async fn full_tcp_check(ip: Ipv4Addr, port: u16, state: AppState, entry: Mon
     };
 
     if entry.logging {
-        state.logger.monitor_log(&result.to_json_string(), &entry.log_file, LoggerMode::Info);
+        state.logger.monitor_log(&result.to_json_string("result"), &entry.log_file, LoggerMode::Info);
     }
 
     result
@@ -380,7 +346,7 @@ pub async fn full_http_check(client: &reqwest::Client, ip: Ipv4Addr, port: u16, 
     };
 
     if entry.logging {
-        state.logger.monitor_log(&result.to_json_string(), &entry.log_file, LoggerMode::Info);
+        state.logger.monitor_log(&result.to_json_string("result"), &entry.log_file, LoggerMode::Info);
     }
 
     result
@@ -404,7 +370,7 @@ pub async fn check_heartbeat(id: Uuid, state: AppState, timeout: Duration, inter
     let result = HeartbeatResult::from_agent(agent, timeout, interval);
 
     if entry.logging {
-        state.logger.monitor_log(&result.to_json_string(), &entry.log_file, LoggerMode::Info);
+        state.logger.monitor_log(&result.to_json_string("result"), &entry.log_file, LoggerMode::Info);
     }
 
     result
