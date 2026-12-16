@@ -37,15 +37,7 @@ typedef struct _SMBiosHeader SMBiosHeader;
 typedef struct _SMBiosData SMBiosData;
 
 
-typedef enum 
-{
-    SMBIOS_API_SUCCESS = 0,
-    SMBIOS_API_GET_TABLE_ERROR,
-    SMBIOS_API_INVALID_TABLE_HEADER,
-    SMBIOS_API_INVALID_STRING_END,
-    SMBIOS_API_UNEXPECTED_BUFFER_END,
-    SMBIOS_API_UNKNOWN_ERROR
-} SMBiosApiResult;
+
 
 
 _Static_assert(
@@ -53,6 +45,7 @@ _Static_assert(
     "Invalid SMBIOS header size"
 );
 
+ 
 
 
 #endif

@@ -3,6 +3,7 @@
 
 #include "../smbios.h"
 
+
 #include <stdint.h>
 #include <stddef.h>
 
@@ -11,6 +12,8 @@
 
 #pragma pack(push, 1)
 
+
+//Raw mapped SMBIOS RAM informations
 typedef struct
 {
     SMBiosHeader header;                               // 0x00
@@ -75,32 +78,91 @@ typedef struct
 #pragma pack(pop)
 
 
-// Mapping for memory_type
-typedef enum
+//
+typedef struct
 {
-    SMBIOS_MEMORY_OTHER   = 0x01,
-    SMBIOS_MEMORY_UNKNOWN = 0x02,
+    int8_t installed_state;
 
-    SMBIOS_MEMORY_DDR     = 0x12,
-    SMBIOS_MEMORY_DDR2    = 0x13,
-    SMBIOS_MEMORY_DDR3    = 0x18,
-    SMBIOS_MEMORY_DDR4    = 0x1A,
+    int64_t capacity_bytes;
 
-    SMBIOS_MEMORY_LPDDR   = 0x1B,
-    SMBIOS_MEMORY_LPDDR2  = 0x1C,
-    SMBIOS_MEMORY_LPDDR3  = 0x1D,
-    SMBIOS_MEMORY_LPDDR4  = 0x1E,
+    int64_t speed_mt;
+    int64_t configured_speed_mt;
 
-    SMBIOS_MEMORY_HBM     = 0x20,
-    SMBIOS_MEMORY_HBM2    = 0x21,
+    const char* memory_type;
 
-    SMBIOS_MEMORY_DDR5    = 0x22,
-    SMBIOS_MEMORY_LPDDR5  = 0x23,
-    SMBIOS_MEMORY_HBM3    = 0x24,
-    SMBIOS_MEMORY_MRDIMM  = 0x25,
-    SMBIOS_MEMORY_LPDDR6  = 0x26
+    const char* device_locator;
 
-} SMBIOSMemoryType;
+} RAMInfoDefault;
+
+
+typedef struct
+{
+    char* manufacturer;
+    char* serial_number;
+    char* asset_tag;
+    char* part_number;
+    char* bank_locator;
+    char* firmware_version;
+
+    int16_t form_factor;
+    int16_t ranks;
+
+    int32_t total_width_bits;
+    int32_t data_width_bits;
+
+    int32_t minimum_voltage_mv;
+    int32_t maximum_voltage_mv;
+    int32_t configured_voltage_mv;
+
+} RAMInfoDetailed;
+
+
+typedef struct
+{
+    int32_t handle;
+    int32_t physical_memory_array_handle;
+    int32_t memory_error_information_handle;
+
+    int16_t device_set;
+
+    int32_t type_detail;
+
+    int16_t memory_technology;
+    int32_t memory_operating_mode_capability;
+
+    int64_t non_volatile_size_bytes;
+    int64_t volatile_size_bytes;
+    int64_t cache_size_bytes;
+    int64_t logical_size_bytes;
+
+    int32_t module_manufacturer_id;
+    int32_t module_product_id;
+
+    int32_t memory_subsystem_controller_manufacturer_id;
+    int32_t memory_subsystem_controller_product_id;
+
+    int32_t pmic0_manufacturer_id;
+    int32_t pmic0_revision_number;
+
+    int32_t rcd_manufacturer_id;
+    int32_t rcd_revision_number;
+
+} RAMInfoFull;
+
+
+typedef struct
+{
+
+    RAMInfoDefault basic;
+
+    RAMInfoDetailed* detailed;
+    RAMInfoFull* full;
+
+} RAMInfo;
+
+
+
+
 
 
 _Static_assert(
