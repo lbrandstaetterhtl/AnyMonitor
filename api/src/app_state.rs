@@ -33,6 +33,16 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Start a new monitor:
+    /// 1. Prepare strategy: heartbeat -> normalize mac, http -> validate path (invalid -> InvalidDataGiven)
+    /// 2. Choose id: heartbeat -> id of agent with this mac (none -> AgentMacNotFound), others -> new UUID
+    /// 3. Check that no entry with this id exists (else -> EntryAlreadyExists)
+    /// 4. Build MonitorEntry with log file name "<date>_loop-<id>.log"
+    /// 5. Insert monitor into DB (on error -> db log + return)
+    /// 6. Insert entry into monitor_entries
+    /// 7. Spawn loop
+    /// 8. If logging: write start message and monitor info to monitor log
+    /// 9. Return id
     pub async fn start_monitor(&self, requester: Ipv4Addr, interval_sec: u64, timeout: Duration, logging: bool, strat: MonitorStrat) -> Result<Uuid, Errors> {
         let strat = match strat {
             MonitorStrat::Heartbeat { mac } => MonitorStrat::Heartbeat { mac: AppState::normalize_mac(&mac) },
@@ -88,6 +98,10 @@ impl AppState {
         Ok(id)
     }
 
+    /// Get a copy of a monitor entry:
+    /// 1. Lock monitor_entries
+    /// 2. Find entry by id (none -> EntryNotFound)
+    /// 3. Return clone
     pub fn get_entry(&self, id: Uuid) -> Result<MonitorEntry, Errors> {
         let map = self.monitor_entries.lock()
             .map_err(|e| Errors::Unknown {e: e.to_string()})?;
@@ -100,6 +114,10 @@ impl AppState {
     }
 
 
+    /// Get cancellation token of a running loop:
+    /// 1. Lock running_loops
+    /// 2. Find loop by id (none -> LoopNotFound)
+    /// 3. Return clone of its token
     pub fn get_loop_ct(&self, id: Uuid) -> Result<CancellationToken, Errors> {
         let loops = self.running_loops.lock()
             .map_err(|e| Errors::Unknown {e: e.to_string()})?;
@@ -111,6 +129,12 @@ impl AppState {
         Ok(running.ct.clone())
     }
 
+    /// Stop and delete a monitor:
+    /// 1. Get entry (none -> EntryNotFound)
+    /// 2. Lock monitor_entries + running_loops, remove entry (already removed -> EntryNotFound)
+    /// 3. Remove loop from running_loops and cancel it (if running)
+    /// 4. Delete monitor from DB (on error -> db log + return)
+    /// 5. If logging: log stop; for heartbeat monitors also log if the agent still exists
     pub async fn stop_monitor(&self, id: Uuid) -> Result<(), Errors> {
         let entry = self.get_entry(id)?;
         {
@@ -152,6 +176,13 @@ impl AppState {
         Ok(())
     }
 
+    /// Pause a monitor:
+    /// 1. Get entry (none -> EntryNotFound), already paused -> AlreadyPaused
+    /// 2. Check that a loop is running for this id (else -> LoopNotFound)
+    /// 3. Set paused = true in DB (on error -> db log + return)
+    /// 4. Set paused = true in entry
+    /// 5. Remove loop from running_loops and cancel it
+    /// 6. If logging: log pause
     pub async fn pause_monitor(&self, id: Uuid) -> Result<(), Errors> {
         let entry = self.get_entry(id)?;
 
@@ -184,13 +215,19 @@ impl AppState {
             }
         }
 
-         if entry.logging {
+        if entry.logging {
             self.logger.monitor_log(&format!("monitor with id {} was paused", id), &entry.log_file, LoggerMode::Info);
-         }
+        }
 
         Ok(())
     }
 
+    /// Resume a paused monitor:
+    /// 1. Get entry (none -> EntryNotFound), not paused -> NotPaused
+    /// 2. Set paused = false in DB (on error -> db log + return)
+    /// 3. Lock monitor_entries, check again if paused (parallel resume -> NotPaused), set paused = false
+    /// 4. Spawn loop
+    /// 5. If logging: log resume
     pub async fn resume_monitor(&self, id: Uuid) -> Result<(), Errors> {
         let entry = self.get_entry(id)?;
 
@@ -221,6 +258,13 @@ impl AppState {
         Ok(())
     }
 
+    /// Spawn the loop task of a monitor:
+    /// 1. Get strategy of entry (none -> EntryNotFound)
+    /// 2. Lock running_loops
+    /// 3. Create child token of the shutdown token
+    /// 4. Spawn run_loop task of the strategy
+    /// 5. Push Loop {id, handle, ct} into running_loops
+    ///    (the task waits in get_loop_ct for this lock, so the Loop is already in the list when it reads it)
     fn spawn_loop(&self, id: Uuid, ) -> Result<(), Errors> {
         let strategy = self.get_entry(id)?.strategy;
         let mut loops = self.running_loops.lock()
@@ -232,6 +276,10 @@ impl AppState {
         Ok(())
     }
 
+    /// Get path of a monitor log file:
+    /// 1. Get entry (none -> EntryNotFound)
+    /// 2. Join monitor_log_dir + entry.log_file
+    /// 3. Return path (file existence is not checked here)
     pub fn get_log_file(&self, id: Uuid) -> Result<PathBuf, Errors> {
         let entry = self.get_entry(id)?;
         let log_dir = self.config.monitor_log_dir.clone();
@@ -243,6 +291,10 @@ impl AppState {
         Ok(log_file)
     }
 
+    /// Get a copy of an agent by id:
+    /// 1. Lock agents
+    /// 2. Find agent by id (none -> AgentNotFound)
+    /// 3. Return clone
     pub fn get_agent_with_id(&self, id: Uuid) -> Result<Agent, Errors> {
         Ok(self.agents.lock()
             .map_err(|e| Errors::Unknown {e: e.to_string()})?
@@ -251,6 +303,11 @@ impl AppState {
             .ok_or(Errors::AgentNotFound { id })?
             .clone()) }
 
+    /// Get a copy of an agent by mac:
+    /// 1. Normalize mac
+    /// 2. Lock agents
+    /// 3. Find agent by mac (none -> AgentMacNotFound)
+    /// 4. Return clone
     pub fn get_agent_with_mac(&self, mac: String) -> Result<Agent, Errors> {
         let mac = AppState::normalize_mac(mac.as_str());
         Ok(self.agents.lock()
@@ -261,14 +318,24 @@ impl AppState {
             .clone())
     }
 
+    /// Hash a token:
+    /// 1. SHA-256 over the token string
+    /// 2. Return the 32-byte hash
     pub fn hash_token(token: &str) -> [u8; 32] {
         Sha256::digest(token.as_bytes()).into()
     }
 
+    /// Normalize a mac:
+    /// 1. Keep only hex digits (removes ':', '-', spaces, ...)
+    /// 2. Convert to lowercase ("AA:BB:CC:DD:EE:FF" -> "aabbccddeeff")
     pub fn normalize_mac(mac: &str) -> String {
         mac.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().to_lowercase()
     }
 
+    /// Restart monitors loaded from DB:
+    /// 1. Collect ids of all non-paused entries
+    /// 2. Spawn loop for each id
+    /// 3. Log number of restored monitors
     pub fn restore_db_monitors(&self) -> Result<(), Errors> {
         let to_start: Vec<Uuid> = self.monitor_entries.lock()
             .map_err(|e| Errors::Unknown {e: e.to_string()})?
@@ -286,6 +353,14 @@ impl AppState {
         Ok(())
     }
 
+    /// Register a new agent (mac must already be normalized):
+    /// 1. Lock agents, mac already exists -> AgentAlreadyExists
+    /// 2. Create new UUID
+    /// 3. Build Agent without heartbeat
+    /// 4. Insert agent into DB (unique mac violation -> AgentAlreadyExists, other error -> db log + return)
+    /// 5. Push agent into agents
+    /// 6. Log registration
+    /// 7. Return id
     pub async fn register_agent(&self, hostname: String, mac: String) -> Result<Uuid, Errors> {
         {
             let agents = self.agents.lock()
@@ -308,6 +383,10 @@ impl AppState {
         Ok(id)
     }
 
+    /// Delete an agent:
+    /// 1. Delete agent from DB (on error -> db log + return)
+    /// 2. Remove agent from agents (none -> AgentNotFound)
+    /// 3. Stop monitor with the same id (no monitor -> still Ok)
     pub async fn delete_agent(&self, id: Uuid) -> Result<(), Errors> {
         self.db.delete_agent(id).await.db_log_and_return(&self.logger)?;
 
@@ -332,6 +411,10 @@ impl AppState {
         }
     }
 
+    /// Take all loop handles (for shutdown):
+    /// 1. Lock running_loops
+    /// 2. Drain all loops -> list is empty afterwards
+    /// 3. Return (id, handle) pairs
     pub fn get_all_handles(&self) -> Result<Vec<(Uuid, JoinHandle<Result<(), Errors>>)>, Errors>{
         let handles: Vec<_> = {
             let mut loops = self.running_loops.lock()
@@ -342,6 +425,10 @@ impl AppState {
 
         Ok(handles)
     }
+    /// Validate http path:
+    /// 1. Must start with '/' but not with '//'
+    /// 2. Max. 255 chars
+    /// 3. Only visible ASCII chars (no spaces, no control chars)
     pub fn valid_http_path(path: &str) -> bool {
         path.starts_with('/')
             && !path.starts_with("//")
@@ -349,6 +436,12 @@ impl AppState {
             && path.chars().all(|c| c.is_ascii_graphic())
     }
 
+    /// Build config for an agent:
+    /// 1. Get monitor entry (none -> MonitorNotStarted)
+    /// 2. Get agent (none -> AgentNotFound)
+    /// 3. Build MonitorConfig from entry (interval, timeout, logging)
+    /// 4. Derive agent key K and encode as hex
+    /// 5. Return AgentConfig (hostname, mac, auth, monitor config)
     pub fn build_agent_config(&self, id: &Uuid) -> Result<AgentConfig, Errors> {
         let entry = match self.get_entry(*id) {
             Ok(entry) => entry,

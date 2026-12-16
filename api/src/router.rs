@@ -14,10 +14,17 @@ use sysinfo::ProcessesToUpdate;
 use uuid::Uuid;
 use subtle::ConstantTimeEq;
 
+/// Health check without auth:
+/// 1. Return {"message": "OK"}
 async fn root(State(_): State<AppState>, ConnectInfo(_): ConnectInfo<SocketAddr>) -> Json<Value> {
     Json(json!({ "message": "OK" }))
 }
 
+/// Build router:
+/// 1. Monitor routes under /monitor
+/// 2. Agent routes under /agent
+/// 3. Add /, /status, /ui
+///    (state and access-log middleware are added in main)
 pub fn get_router() -> Router<AppState> {
     let monitor_routes = Router::new()
         .route("/start", post(monitor))
@@ -43,6 +50,14 @@ pub fn get_router() -> Router<AppState> {
         .nest("/agent", agent_routes)
 }
 
+/// GET /status:
+/// 1. Check api key
+/// 2. Calculate uptime
+/// 3. Lock system, refresh memory + cpu
+/// 4. Refresh own process -> pid, name, memory in MB, cpu % divided by core count
+/// 5. Log status
+/// 6. Count running loops, agents, monitor entries
+/// 7. Return StatusResponse
 async fn status(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Result<Json<Value>, Errors> {
     require_key(headers, state.clone(), addr, "/status".to_string()).runtime_log_and_return(&state.logger)?;
 
@@ -100,6 +115,13 @@ async fn status(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(a
     Ok(Json(json!(resp)))
 }
 
+/// POST /monitor/start:
+/// 1. Check api key
+/// 2. Validate request
+/// 3. Requester ip must be IPv4 (IPv6 -> InvalidDataGiven)
+/// 4. Start monitor
+/// 5. Log start
+/// 6. Return id
 async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, Json(req): Json<MonitorReq>) -> Result<Json<Value>, Errors> {
     require_key(headers, state.clone(), addr, "/monitor/start".to_string()).runtime_log_and_return(&state.logger)?;
 
@@ -123,6 +145,10 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
     Ok(Json(json!({"message": "monitor started successfully", "id": id})))
 }
 
+/// GET /monitor/history/{id}:
+/// 1. Check api key
+/// 2. Get entry (none -> EntryNotFound)
+/// 3. Return {"history": [...]}
 async fn get_entry_history(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
     require_key(headers, state.clone(), addr, format!("/monitor/history/{}", id)).runtime_log_and_return(&state.logger)?;
 
@@ -131,6 +157,11 @@ async fn get_entry_history(State(state): State<AppState>, headers: HeaderMap, Co
     Ok(Json(json!({"history": entry.history})))
 }
 
+/// GET /monitor/info/{id}:
+/// 1. Check api key
+/// 2. Get entry (none -> EntryNotFound)
+/// 3. Build MonitorInfo
+/// 4. Return {"info": ...}
 async fn get_entry_info(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors>{
     require_key(headers, state.clone(), addr, format!("/monitor/info/{}", id)).runtime_log_and_return(&state.logger)?;
 
@@ -141,11 +172,17 @@ async fn get_entry_info(State(state): State<AppState>, headers: HeaderMap, Conne
     Ok(Json(json!({"info": info})))
 }
 
+/// Convert bytes to MB, rounded to 1 decimal
 fn to_mb(bytes: u64) -> f64 {
     let mb = bytes as f64 / 1024.0 / 1024.0;
     (mb * 10.0).round() / 10.0
 }
 
+/// Check api key:
+/// 1. Read x-api-key header (missing / not ASCII -> empty)
+/// 2. Empty -> NoApiKey
+/// 3. Hash given and configured key with SHA-256
+/// 4. Compare in constant time (mismatch -> InvalidApiKey)
 fn require_key(headers: HeaderMap, state: AppState, addr: SocketAddr, path: String) -> Result<(), Errors> {
     let key = headers.get("x-api-key")
         .and_then(|v| v.to_str().ok())
@@ -165,6 +202,11 @@ fn require_key(headers: HeaderMap, state: AppState, addr: SocketAddr, path: Stri
     Ok(())
 }
 
+/// Check agent signature:
+/// 1. Read x-hmac and x-timestamp headers
+/// 2. One of them missing -> UnauthorizedAgent
+/// 3. Get agent by id (none -> AgentNotFound)
+/// 4. Verify hmac (Agent::verify_hmac)
 fn require_agent_token(headers: HeaderMap, state: AppState, addr: SocketAddr, path: String, id: Uuid) -> Result<(), Errors> {
     let given_hmac = headers.get("x-hmac")
         .and_then(|v| v.to_str().ok())
@@ -189,10 +231,17 @@ use chrono::{Local};
 use crate::checks::Heartbeat;
 use crate::responses::{ProcessInfo, StatusResponse};
 
+/// GET /ui:
+/// 1. Return index.html (embedded at compile time via include_str!, no auth)
 async fn ui(State(_): State<AppState>, ConnectInfo(_): ConnectInfo<SocketAddr>) -> Result<Html<&'static str>, Errors> {
     Ok(Html(include_str!("static/index.html")))
 }
 
+/// DELETE /monitor/stop/{id}:
+/// 1. Check api key
+/// 2. Stop and delete monitor
+/// 3. Log stop
+/// 4. Return message
 async fn stop_monitor(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
     require_key(headers, state.clone(), addr, format!("/monitor/stop/{}", id))
         .runtime_log_and_return(&state.logger)?;
@@ -203,6 +252,11 @@ async fn stop_monitor(State(state): State<AppState>, ConnectInfo(addr): ConnectI
     Ok(Json(json!({"message": "monitor successfully stopped"})))
 }
 
+/// GET /monitor/info/all:
+/// 1. Check api key
+/// 2. Lock monitor_entries and clone map
+/// 3. Build MonitorInfo for each entry
+/// 4. Return {"infos": [...]}
 async fn get_all_entries(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Result<Json<Value>, Errors> {
     require_key(headers, state.clone(), addr, "/monitor/info/all".to_string())
         .runtime_log_and_return(&state.logger)?;
@@ -221,6 +275,10 @@ async fn get_all_entries(State(state): State<AppState>, ConnectInfo(addr): Conne
     Ok(Json(json!({"infos": infos})))
 }
 
+/// POST /monitor/pause/{id}:
+/// 1. Check api key
+/// 2. Pause monitor
+/// 3. Return message
 async fn pause_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
     require_key(headers, state.clone(), addr, format!("/monitor/pause/{}", id))
         .runtime_log_and_return(&state.logger)?;
@@ -230,6 +288,10 @@ async fn pause_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectInf
     Ok(Json(json!({"message": "loop paused successfully"})))
 }
 
+/// POST /monitor/resume/{id}:
+/// 1. Check api key
+/// 2. Resume monitor
+/// 3. Return message
 async fn resume_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
     require_key(headers, state.clone(), addr, format!("/monitor/resume/{}", id))
         .runtime_log_and_return(&state.logger)?;
@@ -239,6 +301,11 @@ async fn resume_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectIn
     Ok(Json(json!({"message": "loop resumed successfully"})))
 }
 
+/// GET /monitor/log/{id}:
+/// 1. Check api key
+/// 2. Get log file path (no entry -> EntryNotFound)
+/// 3. Read file (not found -> LogFileNotFound, other error -> Unknown)
+/// 4. Return content as text/plain
 async fn get_entry_log_file(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<impl IntoResponse, Errors> {
     require_key(headers, state.clone(), addr, format!("/monitor/log/{}", id))
         .runtime_log_and_return(&state.logger)?;
@@ -253,6 +320,16 @@ async fn get_entry_log_file(State(state): State<AppState>, ConnectInfo(addr): Co
     Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], content))
 }
 
+/// POST /agent/heartbeat:
+/// 1. Take id from body (body is parsed before auth)
+/// 2. Check signature for this id
+/// 3. Validate request
+/// 4. Get entry (none -> EntryNotFound)
+/// 5. Strategy must be heartbeat (else -> InvalidDataGiven), mac must match (else -> HeartbeatRejected)
+/// 6. Entry paused -> HeartbeatRejected
+/// 7. Build Heartbeat (empty user -> "N/A")
+/// 8. Lock agents, find agent (none -> AgentNotFound), set last_beat + beat
+/// 9. Return message
 async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(req): Json<HeartBeatReq>) -> Result<Json<Value>, Errors> {
     let id = req.id;
     require_agent_token(headers.clone(), state.clone(), addr, "/agent/heartbeat".to_string(), id)
@@ -308,6 +385,13 @@ async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): Conn
     Ok(Json(json!({"message": "successfully received heartbeat", "received": true})))
 }
 
+/// POST /agent/register:
+/// 1. Check api key
+/// 2. Validate request
+/// 3. Normalize mac
+/// 4. Register agent
+/// 5. Get agent and derive agent key K
+/// 6. Return id + agent_token (K as hex)
 async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(req): Json<AgentReq>) -> Result<Json<Value>, Errors> {
     require_key(headers.clone(), state.clone(), addr, "/agent/register".to_string())
         .runtime_log_and_return(&state.logger)?;
@@ -328,6 +412,11 @@ async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): Connec
     Ok(Json(json!({"message": "agent registered successfully", "id": id, "agent_token": hex::encode(k)})))
 }
 
+/// DELETE /agent/delete/{id}:
+/// 1. Check api key
+/// 2. Delete agent (also stops its monitor)
+/// 3. Log deletion
+/// 4. Return message
 async fn delete_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
     require_key(headers, state.clone(), addr, format!("/agent/delete/{}", id))
         .runtime_log_and_return(&state.logger)?;
@@ -339,6 +428,10 @@ async fn delete_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectI
     Ok(Json(json!({"message": "successfully deleted agent"})))
 }
 
+/// GET /agent/config/{id}:
+/// 1. Check signature for the id in the path
+/// 2. Build config (no monitor -> MonitorNotStarted)
+/// 3. Return {"config": ...}
 async fn get_agent_config(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
     require_agent_token(headers, state.clone(), addr, format!("/agent/config/{}", id), id)
         .runtime_log_and_return(&state.logger)?;
@@ -348,6 +441,12 @@ async fn get_agent_config(State(state): State<AppState>, ConnectInfo(addr): Conn
     Ok(Json(json!({"config": config})))
 }
 
+/// Access-log middleware (runs around every request, also 404/405 and extractor errors):
+/// 1. Copy method and path, start timer
+/// 2. Run the rest of the chain (next.run -> handler)
+/// 3. Choose log level from status: 5xx -> Error, 4xx -> Warn, else Info
+/// 4. Write table line to access.log (method | path | status | ip | duration)
+/// 5. Return response unchanged
 pub async fn access_log(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, req: Request, next: Next) -> Response {
     let method = req.method().clone();
     let path = req.uri().path().to_string();

@@ -73,6 +73,9 @@ pub enum Errors {
 }
 
 impl Errors {
+    /// Map error to HTTP status:
+    /// not found -> 404, auth -> 401, invalid data -> 400, conflicts -> 409,
+    /// heartbeat rejected -> 406, DB errors / unknown -> 500
     pub fn to_status_code(&self) -> StatusCode {
         match self {
             Errors::EntryNotFound {..} => StatusCode::NOT_FOUND,
@@ -99,6 +102,9 @@ impl Errors {
         }
     }
 
+    /// Build message for the client:
+    /// 1. DB errors + Unknown -> "internal server error" (hides internal details)
+    /// 2. Everything else -> error text
     pub fn client_message(&self) -> String {
         match self {
             Errors::DBLoadTableError { .. }
@@ -113,6 +119,10 @@ impl Errors {
 }
 
 impl IntoResponse for Errors {
+    /// Convert error to HTTP response:
+    /// 1. Get status code
+    /// 2. Build body {"error": client_message}
+    /// 3. Return response
     fn into_response(self) -> Response {
         let status = self.to_status_code();
         let body = Json(json!({
@@ -124,6 +134,7 @@ impl IntoResponse for Errors {
 
 use helpers::logger::{Logger, LoggerMode};
 
+/// Log an error and pass it on
 pub trait LogAndReturn<T> {
 
     fn db_log_and_return(self, logger: &Logger) -> Result<T, Errors>;
@@ -135,6 +146,11 @@ pub trait LogAndReturn<T> {
 
 impl<T> LogAndReturn<T> for Result<T, Errors> {
 
+    /// Log to db.log and return:
+    /// 1. Ok -> unchanged
+    /// 2. AgentAlreadyExists / EntryAlreadyExists -> no log (normal conflicts)
+    /// 3. Other errors: Unknown -> Error, rest -> Warn, write to db.log
+    /// 4. Return error unchanged
     fn db_log_and_return(self, logger: &Logger) -> Result<T, Errors> {
         self.map_err(|e| {
             if !matches!(e, Errors::AgentAlreadyExists { .. } | Errors::EntryAlreadyExists { .. }) {
@@ -145,6 +161,10 @@ impl<T> LogAndReturn<T> for Result<T, Errors> {
         })
     }
 
+    /// Log to runtime.log and convert to anyhow (for main):
+    /// 1. Ok -> unchanged
+    /// 2. Error: Unknown -> Error, rest -> Warn, write to runtime.log
+    /// 3. Return error as anyhow::Error
     fn runtime_log_and_return_anyhow(self, logger: &Logger) -> Result<T, anyhow::Error> {
         self.map_err(|e| {
             let mode = if matches!(e, Errors::Unknown { .. }) { LoggerMode::Error } else { LoggerMode::Warn };
@@ -153,6 +173,10 @@ impl<T> LogAndReturn<T> for Result<T, Errors> {
         })
     }
 
+    /// Log to runtime.log and return:
+    /// 1. Ok -> unchanged
+    /// 2. Error: Unknown -> Error, rest -> Warn, write to runtime.log
+    /// 3. Return error unchanged
     fn runtime_log_and_return(self, logger: &Logger) -> Result<T, Errors> {
         self.map_err(|e| {
             let mode = if matches!(e, Errors::Unknown { .. }) { LoggerMode::Error } else { LoggerMode::Warn };

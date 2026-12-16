@@ -16,6 +16,12 @@ pub struct Db {
 }
 
 impl Db {
+    /// Open database:
+    /// 1. Options: file path, create if missing, WAL mode
+    /// 2. Create pool (max. 4 connections)
+    /// 3. Create table agents if it doesn't exist
+    /// 4. Create table monitors if it doesn't exist
+    /// 5. Return Db
     pub async fn open(path: &PathBuf) -> Result<Self, sqlx::Error> {
         let options = SqliteConnectOptions::new()
             .filename(path)
@@ -48,6 +54,13 @@ impl Db {
         Ok(Self{pool})
     }
 
+    /// Load all monitors:
+    /// 1. Select all rows (error -> DBLoadTableError)
+    /// 2. Per row: parse id, ip_requester, strategy JSON (error -> DBLoadRowError with row index)
+    ///    (row.get panics on wrong column type)
+    /// 3. Build MonitorEntry with empty history
+    /// 4. Insert into map
+    /// 5. Return map
     pub async fn load_monitors(&self) -> Result<HashMap<Uuid, MonitorEntry>, Errors> {
         let rows = sqlx::query("SELECT id, ip_requester, interval_sec, timeout_ms, logging, paused, strategy, log_file FROM monitors")
             .fetch_all(&self.pool).await.map_err(|e| Errors::DBLoadTableError {table: "monitors".to_string(), e: e.to_string()})?;
@@ -85,6 +98,12 @@ impl Db {
         Ok(monitors)
     }
 
+    /// Load all agents:
+    /// 1. Select all rows (error -> DBLoadTableError)
+    /// 2. Per row: parse id (error -> DBLoadRowError with row index)
+    /// 3. Build Agent without heartbeat
+    /// 4. Push into list
+    /// 5. Return list
     pub async fn load_agents(&self) -> Result<Vec<Agent>, Errors> {
         let rows = sqlx::query("SELECT id, hostname, mac FROM agents")
             .fetch_all(&self.pool).await.map_err(|e| Errors::DBLoadTableError {table: "agents".to_string(), e: e.to_string()})?;
@@ -112,6 +131,9 @@ impl Db {
         Ok(agents)
     }
 
+    /// Insert agent:
+    /// 1. INSERT id, hostname, mac
+    /// 2. Unique violation (mac exists) -> AgentAlreadyExists, other error -> DBInsertError
     pub async fn insert_agent(&self, agent: Agent) -> Result<(), Errors> {
         let result = sqlx::query("INSERT INTO agents (id, hostname, mac) VALUES (?,?,?)")
             .bind(agent.id.to_string())
@@ -127,6 +149,10 @@ impl Db {
         }
     }
 
+    /// Insert monitor:
+    /// 1. Serialize strategy as JSON (error -> empty string)
+    /// 2. INSERT all fields
+    /// 3. Unique violation (id exists) -> EntryAlreadyExists, other error -> DBInsertError
     pub async fn insert_monitor(&self, entry: MonitorEntry, id: Uuid) -> Result<(), Errors> {
         let strat = serde_json::to_string(&entry.strategy).unwrap_or_default();
         let result = sqlx::query("INSERT INTO monitors (id, ip_requester, interval_sec, timeout_ms, logging, paused, strategy, log_file) VALUES (?,?,?,?,?,?,?,?)")
@@ -148,6 +174,9 @@ impl Db {
         }
     }
 
+    /// Delete monitor:
+    /// 1. DELETE by id (no row -> still Ok)
+    /// 2. Error -> DBDeleteError
     pub async fn delete_monitor(&self, id: Uuid) -> Result<(), Errors> {
         match sqlx::query("DELETE FROM monitors WHERE id = ?")
             .bind(id.to_string())
@@ -158,6 +187,9 @@ impl Db {
         }
     }
 
+    /// Update paused flag:
+    /// 1. UPDATE paused by id (no row -> still Ok)
+    /// 2. Error -> DBUpdateError
     pub async fn set_paused(&self, id: Uuid, paused: bool) -> Result<(), Errors> {
         match sqlx::query("UPDATE monitors SET paused = ? WHERE id = ?")
             .bind(paused)
@@ -169,6 +201,9 @@ impl Db {
         }
     }
 
+    /// Delete agent:
+    /// 1. DELETE by id (no row -> still Ok)
+    /// 2. Error -> DBDeleteError
     pub async fn delete_agent(&self, id: Uuid) -> Result<(), Errors> {
         match sqlx::query("DELETE FROM agents WHERE id = ?")
             .bind(id.to_string())
@@ -180,6 +215,9 @@ impl Db {
     }
 }
 
+/// Check for UNIQUE constraint error:
+/// 1. Database error with unique violation -> true
+/// 2. Everything else -> false
 fn is_unique_violation(e: &sqlx::Error) -> bool {
     e.as_database_error().map(|d| d.is_unique_violation()).unwrap_or(false)
 }

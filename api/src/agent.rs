@@ -42,6 +42,13 @@ pub struct MonitorConfig {
 }
 
 impl Agent {
+    /// Verify agent signature:
+    /// 1. Parse timestamp as i64 (invalid -> UnauthorizedAgent)
+    /// 2. Check timestamp is within ±60 s of server time (else -> UnauthorizedAgent)
+    /// 3. Decode given hmac from hex (invalid -> UnauthorizedAgent)
+    /// 4. Derive agent key K (get_k)
+    /// 5. Calculate HMAC-SHA256 with K over mac + timestamp + path
+    /// 6. Compare in constant time with given hmac (mismatch -> UnauthorizedAgent)
     pub fn verify_hmac(&self, hmac_hex: String, timestamp: String, state: &AppState, path: String, ip: IpAddr) -> Result<(), Errors> {
         let Ok(ts) = timestamp.parse::<i64>() else {
             return Err(Errors::UnauthorizedAgent { path, ip });
@@ -66,6 +73,11 @@ impl Agent {
         Ok(())
     }
 
+    /// Derive agent key K:
+    /// 1. Read token_key from config (missing -> Unknown)
+    /// 2. Create HMAC-SHA256 with token_key as key
+    /// 3. Feed the 16 raw bytes of the agent id
+    /// 4. Return the 32-byte result as K
     pub fn get_k(&self, state: &AppState) -> Result<Vec<u8>, Errors> {
         let token_key = match state.config.token_key {
             Some(k) => k,

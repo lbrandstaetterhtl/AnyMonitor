@@ -8,6 +8,7 @@ use crate::errors::{Errors, LogAndReturn};
 use crate::{checks};
 use crate::checks::RecordResult;
 
+/// Start the matching loop for a monitor strategy
 pub trait StratToLoop {
     fn run_loop(self, id: Uuid, state: AppState) -> impl Future<Output = Result<(), Errors>> + Send;
 }
@@ -19,6 +20,13 @@ pub struct Loop {
 }
 
 impl Loop {
+    /// ICMP loop:
+    /// 1. Get entry copy (none -> log + return), build ticker
+    /// 2. Get own cancellation token (none -> log + return)
+    /// 3. Loop:
+    ///    cancelled -> return Ok
+    ///    tick -> full ICMP check, record result (error -> log + return)
+    ///    (first tick fires immediately -> first check right after start)
     pub async fn icmp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr) -> Result<(), Errors>{
         let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
         let mut ticker = entry.get_ticker();
@@ -38,6 +46,13 @@ impl Loop {
         }
     }
 
+    /// TCP loop:
+    /// 1. Get entry copy (none -> log + return), build ticker
+    /// 2. Get own cancellation token (none -> log + return)
+    /// 3. Loop:
+    ///    cancelled -> return Ok
+    ///    tick -> full TCP check, record result (error -> log + return)
+    ///    (first tick fires immediately -> first check right after start)
     pub async fn tcp_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr, port: u16) -> Result<(), Errors> {
         let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
         let mut ticker = entry.get_ticker();
@@ -57,6 +72,14 @@ impl Loop {
         }
     }
 
+    /// HTTP loop:
+    /// 1. Get entry copy (none -> log + return), build ticker
+    /// 2. Get own cancellation token (none -> log + return)
+    /// 3. Build reqwest client: no redirects, user agent "AnyMonitor/0.1" (error -> Unknown, log + return)
+    /// 4. Loop:
+    ///    cancelled -> return Ok
+    ///    tick -> full HTTP check, record result (error -> log + return)
+    ///    (first tick fires immediately -> first check right after start)
     pub async fn http_loop(state: &AppState, id: &Uuid, ip: Ipv4Addr, port: u16, path: String, https: bool) -> Result<(), Errors> {
         let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
         let mut ticker = entry.get_ticker();
@@ -83,6 +106,13 @@ impl Loop {
         }
     }
 
+    /// Heartbeat loop:
+    /// 1. Get entry copy (none -> log + return), build ticker
+    /// 2. Get own cancellation token (none -> log + return)
+    /// 3. Consume first tick -> first check only after one interval (agent has time for its first beat)
+    /// 4. Loop:
+    ///    cancelled -> return Ok
+    ///    tick -> check heartbeat, record result (error -> log + return)
     pub async fn heartbeat_loop(state: &AppState, id: &Uuid) -> Result<(), Errors> {
         let entry = state.get_entry(*id).runtime_log_and_return(&state.logger)?;
         let mut ticker = entry.get_ticker();

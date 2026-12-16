@@ -21,6 +21,10 @@ pub enum MonitorStrat {
 }
 
 impl StratToLoop for MonitorStrat {
+    /// Start loop for this strategy:
+    /// 1. Clone strategy
+    /// 2. Return future that runs the matching loop (icmp / http / tcp / heartbeat)
+    ///    (spawned by AppState::spawn_loop)
     fn run_loop(self, id: Uuid, state: AppState) -> impl Future<Output = Result<(), Errors>> + Send {
         let strat = self.clone();
 
@@ -48,10 +52,15 @@ pub struct MonitorEntry {
 }
 
 impl MonitorEntry {
+    /// Set paused flag (only in memory, DB is updated separately)
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
     }
 
+    /// Build ticker for the loop:
+    /// 1. Interval of interval_sec
+    /// 2. Missed ticks are skipped (no catch-up burst)
+    /// 3. Return ticker (first tick fires immediately)
     pub fn get_ticker(&self) -> Interval {
         let interval = self.interval_sec;
 
@@ -74,6 +83,9 @@ pub struct MonitorInfo {
 }
 
 impl JsonString for MonitorInfo {
+    /// Serialize monitor info:
+    /// 1. Wrap in {"info": ...}
+    /// 2. Serialize pretty (on error -> empty string)
     fn to_json_string(&self) -> String {
         let json = json!({ "info": self });
         serde_json::to_string_pretty(&json).unwrap_or_default()
@@ -81,6 +93,10 @@ impl JsonString for MonitorInfo {
 }
 
 impl MonitorInfo {
+    /// Build MonitorInfo from entry:
+    /// 1. Copy id, requester, interval, strategy, paused
+    /// 2. results = number of history entries
+    /// 3. latest = newest result (none if history is empty)
     pub fn from_entry(id: Uuid, entry: &MonitorEntry) -> Self {
         Self {
             id,

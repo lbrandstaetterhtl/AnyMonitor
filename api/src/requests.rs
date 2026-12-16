@@ -14,11 +14,16 @@ pub struct MonitorReq {
     pub logging: bool
 }
 
+/// Validate request data (invalid -> InvalidDataGiven)
 pub trait CheckReq {
     fn check_req(&self) -> Result<(), Errors>;
 }
 
 impl CheckReq for MonitorReq {
+    /// Validate monitor request:
+    /// 1. timeout_ms must be 100..=15000
+    /// 2. interval_sec must be 5..=3600
+    /// 3. Heartbeat: mac must have 12 hex digits after normalizing
     fn check_req(&self) -> Result<(), Errors> {
         if self.timeout_ms < 100 || self.timeout_ms > 15000 {
             return Err(Errors::InvalidDataGiven);
@@ -46,6 +51,10 @@ pub struct AgentReq {
 }
 
 impl CheckReq for AgentReq {
+    /// Validate agent request:
+    /// 1. hostname max. 50 bytes
+    /// 2. mac must have 12 hex digits after normalizing
+    ///    (ip_address is not checked)
     fn check_req(&self) -> Result<(), Errors> {
         if self.hostname.len() > 50 {
             return Err(Errors::InvalidDataGiven)
@@ -71,6 +80,10 @@ pub struct HeartBeatReq {
 }
 
 impl CheckReq for HeartBeatReq {
+    /// Validate heartbeat request:
+    /// 1. mac must have 12 hex digits after normalizing
+    /// 2. agent_version max. 10 bytes
+    /// 3. logged_in_user max. 100 bytes
     fn check_req(&self) -> Result<(), Errors> {
         if AppState::normalize_mac(&self.mac).len() != 12{
             return Err(Errors::InvalidDataGiven)

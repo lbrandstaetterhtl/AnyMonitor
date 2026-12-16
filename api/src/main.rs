@@ -20,6 +20,17 @@ use tokio_util::sync::CancellationToken;
 use crate::db::Db;
 use crate::errors::{Errors, LogAndReturn};
 
+/// Server start:
+/// 1. Load config (creates a default config if none exists; on error -> panic)
+/// 2. Open DB file (on error -> panic)
+/// 3. Build AppState: logger, load monitors and agents from DB (on error -> log + return)
+/// 4. Check config: empty api_key -> warning, missing token_key -> abort
+/// 5. Build router with access-log middleware
+/// 6. Bind listener (port in use -> return error), log "Server started"
+/// 7. Restart all non-paused monitors from DB
+/// 8. Serve until Ctrl+C / SIGTERM (shutdown_signal cancels all loops)
+/// 9. Wait up to 5 s per loop and log loops that failed, panicked or didn't stop
+/// 10. Log "Server is shut down"
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let config = Config::load().expect("Couldn't load config, server didn't start");
@@ -27,7 +38,7 @@ async fn main() -> anyhow::Result<()> {
 
     let config_arc = Arc::new(config.clone());
     let logger_arc = Arc::new(Logger::new(config.runtime_log_file, config.monitor_log_dir, config.db_log_file, config.access_log_file));
-    let monitors = db.load_monitors().await.runtime_log_and_return_anyhow(&logger_arc)?; 
+    let monitors = db.load_monitors().await.runtime_log_and_return_anyhow(&logger_arc)?;
     let monitor_entries = Arc::new(Mutex::new(monitors));
     let running_loops = Arc::new(Mutex::new(Vec::new()));
     let shutdown = CancellationToken::new();
@@ -82,10 +93,17 @@ async fn main() -> anyhow::Result<()> {
     }
 
     state.logger.runtime_log("Server is shut down!", LoggerMode::Info);
-    
+
     Ok(())
 }
 
+/// Wait for shutdown signal:
+/// 1. Register Ctrl+C handler (on error -> panic)
+/// 2. Register Ctrl+Close (Windows) / SIGTERM (Unix) handler (on error -> panic)
+/// 3. Wait until one of both signals arrives
+/// 4. Count running loops and log the shutdown
+/// 5. Cancel shutdown token -> all loop tokens (child tokens) are cancelled
+/// 6. Return -> axum stops accepting requests and finishes open ones
 async fn shutdown_signal(state: AppState) {
 
     let ctrl_c = async {
