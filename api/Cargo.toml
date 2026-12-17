@@ -19,6 +19,5 @@ tokio-util = "0.7.20"
 surge-ping = "0.9.1"
 sha2 = "0.11.3"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "sqlite"] }
-subtle = "2.6.1"
 hmac = "0.13.0"
 hex = "0.4.3"

@@ -1,24 +1,24 @@
-﻿use crate::errors::{Errors, LogAndReturn};
-use crate::monitor::{ MonitorInfo, MonitorStrat};
-use crate::monitor::{MonitorEntry};
+﻿use crate::agent::Agent;
+use crate::checks::JsonString;
+use crate::clients::Client;
+use crate::db::Db;
+use crate::errors::{Errors, LogAndReturn};
+use crate::loops::{Loop, StratToLoop};
+use crate::monitor::MonitorEntry;
+use crate::monitor::{MonitorInfo, MonitorStrat};
+use chrono::Local;
 use helpers::config::Config;
 use helpers::logger::{Logger, LoggerMode};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use chrono::Local;
 use sysinfo::System;
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-use sha2::{Digest, Sha256};
-use tokio::task::JoinHandle;
-use crate::agent::{Agent};
-use crate::checks::JsonString;
-use crate::clients::Client;
-use crate::db::Db;
-use crate::loops::{Loop, StratToLoop};
 
 #[derive(Clone)]
 pub struct AppState {

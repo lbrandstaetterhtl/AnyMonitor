@@ -3,14 +3,16 @@ mod app_state;
 pub mod requests;
 pub mod errors;
 pub mod monitor;
-pub mod db;
 pub mod responses;
 pub mod loops;
 pub mod agent;
 pub mod checks;
 mod clients;
+pub mod db;
 
 use crate::app_state::AppState;
+use crate::errors::{Errors, LogAndReturn};
+use db::Db;
 use helpers::logger::LoggerMode;
 use helpers::{config::Config, logger::Logger};
 use std::net::{IpAddr, SocketAddr};
@@ -18,8 +20,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use sysinfo::System;
 use tokio_util::sync::CancellationToken;
-use crate::db::Db;
-use crate::errors::{Errors, LogAndReturn};
 
 /// Server start:
 /// 1. Load config (creates a default config if none exists; on error -> panic)
