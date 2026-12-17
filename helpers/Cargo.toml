@@ -7,3 +7,4 @@ edition = "2021"
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
 serde = { version = "1.0.229", features = ["derive"] }
+rand = "0.10.5"

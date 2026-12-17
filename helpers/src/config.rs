@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::{env, fs};
 use std::net::Ipv4Addr;
+use rand;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Config {
@@ -12,7 +13,8 @@ pub struct Config {
     pub api_key: String,
     pub db_file: PathBuf,
     pub db_log_file: PathBuf,
-    pub token_key: Option<[u8; 32]>,
+    pub token_key_agents: Option<[u8; 32]>,
+    pub token_key_clients: Option<[u8; 32]>,
     pub access_log_file: PathBuf
 }
 
@@ -79,7 +81,20 @@ impl Config {
         let db_file = env::current_dir().unwrap().join("anymonitor.db");
         let db_log_file = config_path.parent().unwrap().join("db.log");
         let access_log_file = config_path.parent().unwrap().join("access.log");
+        let token_key_agents: [u8; 32] = rand::random();
+        let token_key_clients: [u8; 32] = rand::random();
 
-        Config {runtime_log_file, monitor_log_dir, address: Ipv4Addr::new(127, 0, 0, 1), port: 8000, api_key: String::from(""), db_file, db_log_file, token_key: None, access_log_file}
+        Config {
+            runtime_log_file, 
+            monitor_log_dir, 
+            address: Ipv4Addr::new(127, 0, 0, 1), 
+            port: 8000, 
+            api_key: String::from("abc"), 
+            db_file, 
+            db_log_file, 
+            token_key_agents: Some(token_key_agents), 
+            token_key_clients: Some(token_key_clients), 
+            access_log_file
+        }
     }
 }

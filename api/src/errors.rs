@@ -14,14 +14,8 @@ pub enum Errors {
     #[error("loop with id '{id}' not found")]
     LoopNotFound { id: Uuid },
 
-    #[error("Blocked unauthorized request to '{path}' from '{ip}' | no api key was given")]
-    NoApiKey { ip: IpAddr , path: String},
-
-    #[error("Blocked unauthorized request to '{path}' from '{ip}' | invalid api key was given")]
-    InvalidApiKey { ip: IpAddr , path: String},
-
     #[error("Blocked unauthorized request to '{path}' from '{ip}' | signature couldn't be verified")]
-    UnauthorizedAgent { ip: IpAddr, path: String},
+    InvalidSignature { ip: IpAddr, path: String},
 
     #[error("request data was not processable")]
     InvalidDataGiven,
@@ -37,6 +31,12 @@ pub enum Errors {
 
     #[error("agent with mac '{mac}' not found")]
     AgentMacNotFound { mac: String },
+
+    #[error("client with id '{id}' not found")]
+    ClientNotFound { id: Uuid },
+
+    #[error("client with mac '{name}' not found")]
+    ClientNameNotFound { name: String },
 
     #[error("couldn't load table '{table}' from db (Error: {e})")]
     DBLoadTableError {table: String, e: String},
@@ -70,6 +70,9 @@ pub enum Errors {
 
     #[error("monitor is not started, pleas start it first (id: '{id}')!")]
     MonitorNotStarted { id: Uuid },
+
+    #[error("client with id '{id}' already exists")]
+    ClientAlreadyExists { id: Uuid },
 }
 
 impl Errors {
@@ -79,26 +82,27 @@ impl Errors {
     pub fn to_status_code(&self) -> StatusCode {
         match self {
             Errors::EntryNotFound {..} => StatusCode::NOT_FOUND,
-            Errors::LoopNotFound {id: _} => StatusCode::NOT_FOUND,
-            Errors::NoApiKey {ip: _, path: _} => StatusCode::UNAUTHORIZED,
-            Errors::InvalidApiKey {ip: _, path: _} => StatusCode::UNAUTHORIZED,
+            Errors::LoopNotFound {..} => StatusCode::NOT_FOUND,
             Errors::InvalidDataGiven => StatusCode::BAD_REQUEST,
-            Errors::AlreadyPaused {id: _} => StatusCode::CONFLICT,
-            Errors::NotPaused {id: _} => StatusCode::CONFLICT,
-            Errors::AgentNotFound {id: _} => StatusCode::NOT_FOUND,
-            Errors::AgentMacNotFound {mac: _} => StatusCode::NOT_FOUND,
-            Errors::DBLoadTableError {table: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
-            Errors::DBLoadRowError {table: _, row: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
-            Errors::DBInsertError {table: _, e:_} => StatusCode::INTERNAL_SERVER_ERROR,
-            Errors::AgentAlreadyExists {mac: _} => StatusCode::CONFLICT,
-            Errors::DBDeleteError {table: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
-            Errors::DBUpdateError {table: _, value: _, e: _} => StatusCode::INTERNAL_SERVER_ERROR,
-            Errors::EntryAlreadyExists {id: _} => StatusCode::CONFLICT,
-            Errors::Unknown {e: _} => StatusCode::INTERNAL_SERVER_ERROR,
-            Errors::HeartbeatRejected {specification: _} => StatusCode::NOT_ACCEPTABLE,
-            Errors::LogFileNotFound {id: _} => StatusCode::NOT_FOUND,
-            Errors::UnauthorizedAgent {..} => StatusCode::UNAUTHORIZED,
-            Errors::MonitorNotStarted {id: _} => StatusCode::NOT_FOUND,
+            Errors::AlreadyPaused {..} => StatusCode::CONFLICT,
+            Errors::NotPaused {..} => StatusCode::CONFLICT,
+            Errors::AgentNotFound {..} => StatusCode::NOT_FOUND,
+            Errors::AgentMacNotFound {..} => StatusCode::NOT_FOUND,
+            Errors::DBLoadTableError {..} => StatusCode::INTERNAL_SERVER_ERROR,
+            Errors::DBLoadRowError {..} => StatusCode::INTERNAL_SERVER_ERROR,
+            Errors::DBInsertError {..} => StatusCode::INTERNAL_SERVER_ERROR,
+            Errors::AgentAlreadyExists {..} => StatusCode::CONFLICT,
+            Errors::DBDeleteError {..} => StatusCode::INTERNAL_SERVER_ERROR,
+            Errors::DBUpdateError {..} => StatusCode::INTERNAL_SERVER_ERROR,
+            Errors::EntryAlreadyExists {..} => StatusCode::CONFLICT,
+            Errors::Unknown {..} => StatusCode::INTERNAL_SERVER_ERROR,
+            Errors::HeartbeatRejected {..} => StatusCode::NOT_ACCEPTABLE,
+            Errors::LogFileNotFound {..} => StatusCode::NOT_FOUND,
+            Errors::MonitorNotStarted {..} => StatusCode::NOT_FOUND,
+            Errors::ClientNameNotFound {..} => StatusCode::NOT_FOUND,
+            Errors::ClientNotFound {..} => StatusCode::NOT_FOUND,
+            Errors::ClientAlreadyExists {..} => StatusCode::CONFLICT,
+            Errors::InvalidSignature {..} => StatusCode::UNAUTHORIZED,
         }
     }
 

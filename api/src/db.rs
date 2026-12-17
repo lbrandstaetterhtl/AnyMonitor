@@ -1,12 +1,14 @@
 ﻿use std::collections::{HashMap, VecDeque};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::str::FromStr;
 use std::time::Duration;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::sqlite::SqliteJournalMode::Wal;
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
 use crate::agent::Agent;
+use crate::clients::Client;
 use crate::errors::Errors;
 use crate::monitor::{MonitorEntry, MonitorStrat};
 
@@ -48,6 +50,16 @@ impl Db {
                 paused       INTEGER NOT NULL,
                 strategy     TEXT NOT NULL,
                 log_file     TEXT NOT NULL
+            )",
+        ).execute(&pool).await?;
+
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS clients (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                ip TEXT NOT NULL UNIQUE,
+                platform TEXT NOT NULL,
+                version TEXT NOT NULL
             )",
         ).execute(&pool).await?;
 
@@ -131,6 +143,37 @@ impl Db {
         Ok(agents)
     }
 
+    pub async fn load_clients(&self) -> Result<Vec<Client>, Errors> {
+        let rows = sqlx::query("SELECT id, name, ip, platform, version FROM clients")
+            .fetch_all(&self.pool).await.map_err(|e| Errors::DBLoadTableError {table: "clients".to_string(), e: e.to_string()})?;
+
+        let mut clients: Vec<Client> = Vec::new();
+
+        let mut row_index: u16 = 0;
+        for row in rows {
+            let id_str: String = row.get("id");
+
+            let id = Uuid::parse_str(&id_str).map_err(|e| Errors::DBLoadRowError {table: "clients".to_string(), row: row_index, e: e.to_string()})?;
+
+            let ip_str: String = row.get("ip");
+
+            let ip = Ipv4Addr::from_str(ip_str.as_str()).map_err(|e| Errors::DBLoadRowError {table: "clients".to_string(), row: row_index, e: e.to_string()})?;
+
+            let client = Client {
+                id,
+                name: row.get("name"),
+                ip,
+                version: row.get("version"),
+                platform: row.get("platform")
+            };
+
+            clients.push(client);
+            row_index += 1;
+        }
+
+        Ok(clients)
+    }
+
     /// Insert agent:
     /// 1. INSERT id, hostname, mac
     /// 2. Unique violation (mac exists) -> AgentAlreadyExists, other error -> DBInsertError
@@ -174,6 +217,23 @@ impl Db {
         }
     }
 
+    pub async fn insert_client(&self, client: Client) -> Result<(), Errors> {
+        let result = sqlx::query("Insert into clients (id, name, ip, platform, version) VALUES (?, ?, ?, ?, ?)")
+        .bind(client.id.to_string())
+        .bind(client.name.to_string())
+        .bind(client.ip.to_string())
+        .bind(client.platform.to_string())
+        .bind(client.version.to_string())
+        .execute(&self.pool)
+        .await;
+
+        match result {
+            Ok(_) => Ok(()),
+            Err(e) if is_unique_violation(&e) => Err(Errors::ClientAlreadyExists {id: client.id}),
+            Err(e) => Err(Errors::DBInsertError {table: "clients".to_string(), e: e.to_string()})
+        }
+    }
+
     /// Delete monitor:
     /// 1. DELETE by id (no row -> still Ok)
     /// 2. Error -> DBDeleteError
@@ -211,6 +271,16 @@ impl Db {
             .await {
             Ok(_) => Ok(()),
             Err(e) => Err(Errors::DBDeleteError {table: "agents".to_string(), e: e.to_string()})
+        }
+    }
+
+    pub async fn delete_client(&self, id: Uuid) -> Result<(), Errors> {
+        match sqlx::query("DELETE FROM clients WHERE id = ?")
+            .bind(id.to_string())
+            .execute(&self.pool)
+            .await {
+            Ok(_) => Ok(()),
+            Err(e) => Err(Errors::DBDeleteError {table: "clients".to_string(), e: e.to_string()})
         }
     }
 }

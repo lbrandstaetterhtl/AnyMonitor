@@ -8,6 +8,7 @@ pub mod responses;
 pub mod loops;
 pub mod agent;
 pub mod checks;
+mod clients;
 
 use crate::app_state::AppState;
 use helpers::logger::LoggerMode;
@@ -44,6 +45,8 @@ async fn main() -> anyhow::Result<()> {
     let shutdown = CancellationToken::new();
     let agents = db.load_agents().await.runtime_log_and_return_anyhow(&logger_arc)?;
     let agents_arc = Arc::new(Mutex::new(agents));
+    let clients = db.load_clients().await.runtime_log_and_return_anyhow(&logger_arc)?;
+    let clients_arc = Arc::new(Mutex::new(clients));
     let state = AppState {
         logger: logger_arc,
         config: config_arc,
@@ -53,6 +56,7 @@ async fn main() -> anyhow::Result<()> {
         shutdown,
         running_loops,
         agents: agents_arc,
+        clients: clients_arc,
         db
     };
 
@@ -60,9 +64,14 @@ async fn main() -> anyhow::Result<()> {
         state.logger.runtime_log("api key is empty in config", LoggerMode::Warn);
     }
 
-    if config.token_key.is_none() {
-        state.logger.runtime_log("token_key is missing in config, server didn't start", LoggerMode::Error);
+    if config.token_key_clients.is_none() {
+        state.logger.runtime_log("token_key_clients is missing in config, server didn't start", LoggerMode::Error);
         anyhow::bail!("token_key is missing in config");
+    }
+    
+    if config.token_key_agents.is_none() {
+        state.logger.runtime_log("token_key_agents is missing in config, server didn't start", LoggerMode::Error);
+        anyhow::bail!("token_key_agent is missing in config");
     }
 
     let router = router::get_router()

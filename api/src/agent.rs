@@ -22,17 +22,17 @@ impl Agent {
     /// 2. Check timestamp is within ±60 s of server time (else -> UnauthorizedAgent)
     /// 3. Decode given hmac from hex (invalid -> UnauthorizedAgent)
     /// 4. Derive agent key K (get_k)
-    /// 5. Calculate HMAC-SHA256 with K over mac + timestamp + path
+    /// 5. Calculate HMAC-SHA256 with K over mac + timestamp + path + method
     /// 6. Compare in constant time with given hmac (mismatch -> UnauthorizedAgent)
-    pub fn verify_hmac(&self, hmac_hex: String, timestamp: String, state: &AppState, path: String, ip: IpAddr) -> Result<(), Errors> {
+    pub fn verify_hmac(&self, hmac_hex: String, timestamp: String, state: &AppState, path: String, ip: IpAddr, method: String) -> Result<(), Errors> {
         let Ok(ts) = timestamp.parse::<i64>() else {
-            return Err(Errors::UnauthorizedAgent { path, ip });
+            return Err(Errors::InvalidSignature { path, ip });
         };
         if Utc::now().timestamp().abs_diff(ts) > 60 {
-            return Err(Errors::UnauthorizedAgent { path, ip });
+            return Err(Errors::InvalidSignature { path, ip });
         }
 
-        let hmac = hex::decode(&hmac_hex).map_err(|_| Errors::UnauthorizedAgent {path: path.clone(), ip })?;
+        let hmac = hex::decode(&hmac_hex).map_err(|_| Errors::InvalidSignature {path: path.clone(), ip })?;
 
         let k_bytes = self.get_k(state)?;
 
@@ -40,21 +40,25 @@ impl Agent {
             .map_err(|e| Errors::Unknown {e: e.to_string() })?;
 
         mac.update(&self.mac.as_bytes());
+        mac.update("\n".as_bytes());
         mac.update(timestamp.as_bytes());
+        mac.update("\n".as_bytes());
         mac.update(path.as_bytes());
+        mac.update("\n".as_bytes());
+        mac.update(method.as_bytes());
 
-        mac.verify_slice(&hmac).map_err(|_| Errors::UnauthorizedAgent {path: path.clone(), ip})?;
+        mac.verify_slice(&hmac).map_err(|_| Errors::InvalidSignature {path: path.clone(), ip})?;
 
         Ok(())
     }
 
     /// Derive agent key K:
-    /// 1. Read token_key from config (missing -> Unknown)
+    /// 1. Read token_key_agents from config (missing -> Unknown)
     /// 2. Create HMAC-SHA256 with token_key as key
     /// 3. Feed the 16 raw bytes of the agent id
     /// 4. Return the 32-byte result as K
     pub fn get_k(&self, state: &AppState) -> Result<Vec<u8>, Errors> {
-        let token_key = match state.config.token_key {
+        let token_key = match state.config.token_key_agents {
             Some(k) => k,
             None => return Err(Errors::Unknown {e: "no token key in config".to_string()}),
         };

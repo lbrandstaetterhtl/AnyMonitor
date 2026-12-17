@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
 use crate::agent::{Agent};
 use crate::checks::JsonString;
+use crate::clients::Client;
 use crate::db::Db;
 use crate::loops::{Loop, StratToLoop};
 
@@ -29,6 +30,7 @@ pub struct AppState {
     pub shutdown: CancellationToken,
     pub running_loops: Arc<Mutex<Vec<Loop>>>,
     pub agents: Arc<Mutex<Vec<Agent>>>,
+    pub clients: Arc<Mutex<Vec<Client>>>,
     pub db: Db
 }
 
@@ -301,7 +303,8 @@ impl AppState {
             .iter()
             .find(|a| a.id == id)
             .ok_or(Errors::AgentNotFound { id })?
-            .clone()) }
+            .clone())
+    }
 
     /// Get a copy of an agent by mac:
     /// 1. Normalize mac
@@ -425,6 +428,7 @@ impl AppState {
 
         Ok(handles)
     }
+
     /// Validate http path:
     /// 1. Must start with '/' but not with '//'
     /// 2. Max. 255 chars
@@ -434,5 +438,19 @@ impl AppState {
             && !path.starts_with("//")
             && path.len() <= 255
             && path.chars().all(|c| c.is_ascii_graphic())
+    }
+
+    /// Get a copy of a client by id:
+    /// 1. Lock agents
+    /// 2. Find client by id (none -> ClientNotFound)
+    /// 3. Return clone
+    pub fn get_client_with_id(&self, id: Uuid) -> Result<Client, Errors> {
+        Ok(self.clients.lock()
+            .map_err(|e| Errors::Unknown {e: e.to_string()})?
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or(Errors::ClientNotFound {id})?
+            .clone()
+        )
     }
 }
