@@ -24,10 +24,24 @@ Mainly for practice tbh
         (sizeof((obj)->field))
 
 
-#define SMBIOS_GET_STRUCT_FIELD_PTR_WITH_DEFAULT(obj, struct_type, field, type, default_value) \
-    (((obj)->header.length >= offsetof(struct_type, field) + sizeof((obj)->field)) \
-        ? (type)((obj)->field) \
+#define REPLACE_VALUE(value, target, replacement) \
+    (((value) == (target)) ? (replacement) : (value))
+
+
+#define SMBIOS_GET_STRUCT_FIELD_PTR_WITH_DEFAULT(obj, struct_type, field, type, default_value)  \
+    (((obj)->header.length >= offsetof(struct_type, field) + sizeof((obj)->field))              \
+        ? (type)((obj)->field)                                                                  \
         : (type)(default_value))
+
+//Makro to get a value from 
+#define SMBIOS_GET_FIELD_WITH_UNKNOWN(obj, struct_type, field, type, unknown_value)             \
+    REPLACE_VALUE(                                              \
+        SMBIOS_GET_STRUCT_FIELD_PTR_WITH_DEFAULT(               \
+            (obj), struct_type, field, type, -2                 \
+        ),                                                      \
+        (unknown_value),                                        \
+        -1                                                      \
+    )
 
 
 #define IS_BIT_SET(value, bit_shift) \
@@ -36,8 +50,7 @@ Mainly for practice tbh
 #define KEEP_LOW_BITS(value, amount) \
     ((value) & ((1ULL << (amount)) - 1ULL))
 
-#define SMBIOS_MEMORY_CASE(name) \
-    case SMBIOS_MEMORY_##name: return #name;
+
 
 
 //Sets the specific field of an struct to a value casted to a specific type -> UNSAFE

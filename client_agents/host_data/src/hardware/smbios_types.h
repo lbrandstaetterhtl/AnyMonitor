@@ -3,9 +3,16 @@
 
 //Header file for all supported SMBIOS fields
 #include "type_structs/type_all_structs.h"
+#include "smbios_string.h"
+#include "smbios_api.h"
 
 //Functions for all the types mapping functions and enum
-
+RAMInfo SMBIOS_get_ram_info(
+    SMBiosData* bios_data,
+    SMBIOS_Struct_MemoryDeviceRaw* ram_info_raw,
+    SMBiosStringArea* string_area,
+    SMBiosDataDetailLevel detail_level
+);
 
 //All values of the SMBiosHeader Type field mapping of the SMBIOS 3.10 standard
 typedef enum

@@ -45,7 +45,7 @@ _Static_assert(
     "Invalid SMBIOS header size"
 );
 
- 
+
 
 
 #endif

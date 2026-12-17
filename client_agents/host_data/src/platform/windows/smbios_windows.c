@@ -23,7 +23,14 @@ SMBiosData* SMBIOS_get_tables(void)
     
     DWORD buffer_size = _SMBIOS_get_buffer_size();
 
+    const size_t header_size =
+        offsetof(RawSMBIOSDataWindows, SMBIOSTableData);
+
+    if (buffer_size < header_size)
+        return NULL;
+
     SMBiosData* bios_data = NULL;
+
     RawSMBIOSDataWindows* windows_tables = malloc((size_t)buffer_size);
 
     if (windows_tables == NULL)
@@ -34,8 +41,12 @@ SMBiosData* SMBIOS_get_tables(void)
     if (bytes_written != buffer_size)
         goto error;
 
+    if (windows_tables->Length > buffer_size - header_size)
+        goto error;
 
     size_t table_length = (size_t)windows_tables->Length;
+    if (table_length > SIZE_MAX - sizeof(SMBiosData))
+        goto error;
 
     bios_data = malloc(sizeof(SMBiosData) + table_length);
 

@@ -81,27 +81,179 @@ static void _SMBIOS_copy_raw_struct_from_tables(
 
 
 
-SMBiosApiResult SMBIOS_create_json(void)
+
+
+typedef struct 
 {
-    // bios_data struct got malloced on heap -> don't forget to free!!
-    SMBiosData *bios_data = SMBIOS_get_tables();
+    size_t ram_info_amount;
 
-    SMBiosApiResult last_return_code = SMBIOS_API_SUCCESS;
-    const char* last_error_message = NULL;
+} SMBiosFieldAmount;
 
-    if (bios_data == NULL)
-        return SMBIOS_API_GET_TABLE_ERROR;
 
-    // Make sure we start at the beginning. Also malloc doesn't initialize it
+
+//On error returns 0 since this is completly invalid
+static SMBiosApiResult _SMBIOS_get_field_stats(
+    SMBiosData* bios_data,
+    SMBiosFieldAmount* field_stats
+)
+{
+
     bios_data->read_pos = 0;
-
-    
 
     while (bios_data->read_pos < bios_data->length)
     {
-        size_t available_data_bytes = bios_data->length - bios_data->read_pos;
+        size_t available_data_bytes =
+        bios_data->length - bios_data->read_pos;
 
-        // Casting error later ig
+        if (available_data_bytes < SMBIOS_HEADER_SIZE)
+            return SMBIOS_API_UNEXPECTED_BUFFER_END;
+
+            
+
+        SMBiosHeader header = _SMBIOS_get_header(bios_data);
+
+
+        if (header.length < SMBIOS_HEADER_SIZE ||
+            header.length > available_data_bytes)
+                return SMBIOS_API_INVALID_TABLE_HEADER;
+         
+        
+
+        SMBiosStringArea string_area;
+        if (SMBIOS_get_string_area(bios_data, (bios_data->read_pos + header.length), &string_area) != 0)
+            return SMBIOS_API_STRING_AREA_ERROR;
+    
+        
+        if (header.type == SMBIOS_TYPE_END_OF_TABLE)
+        {
+            if (header.length != SMBIOS_HEADER_SIZE)
+                return SMBIOS_API_INVALID_TABLE_HEADER;
+
+            return SMBIOS_API_SUCCESS;
+               
+        }
+        
+
+        switch (header.type)
+        {
+        case SMBIOS_TYPE_RAM:
+            field_stats->ram_info_amount += 1;
+            break;
+        
+        default:
+            break;
+        }
+        bios_data->read_pos += header.length;
+        SMBIOS_skip_strings(bios_data, &string_area);
+
+
+    }
+    return SMBIOS_API_DID_NOT_FIND_END_TABLE;
+
+
+    
+}
+
+
+
+
+
+
+static SMBiosParsedData* _SMBIOS_create_parsed_data(SMBiosFieldAmount field_stats)
+{
+    SMBiosParsedData* parsed_data = NULL;
+    parsed_data = calloc(1, sizeof(SMBiosParsedData));
+    if (parsed_data == NULL)
+        return NULL;
+    
+
+    if (field_stats.ram_info_amount > 0)
+    {
+       parsed_data->ram_infos = calloc(
+            field_stats.ram_info_amount,
+            sizeof(RAMInfo)
+       );
+        if (parsed_data->ram_infos == NULL)
+            goto cleanup;
+    }
+
+    
+
+    
+    return parsed_data;
+
+    cleanup:
+        free(parsed_data->ram_infos);
+        free(parsed_data);
+        return NULL;
+}
+
+
+
+
+
+
+
+void SMBIOS_destroy_parsed_data(SMBiosParsedData* parsed_data)
+{
+    if (parsed_data == NULL)
+        return;
+    free(parsed_data->ram_infos);
+
+    free(parsed_data->raw_data);
+    free(parsed_data);
+}
+
+
+
+
+
+
+
+SMBiosApiResult SMBIOS_get_parsed_data(SMBiosParsedData** dest_data, SMBiosDataDetailLevel detail_level)
+{
+//Don't care about detail level check since above the current max level of 2 (full) it is okay if full is read
+    if (dest_data == NULL)
+        return SMBIOS_API_INVALID_ARGUMENT;
+    
+    *dest_data = NULL;
+        
+    SMBiosParsedData* parsed_data = NULL;
+    SMBiosApiResult last_return_code = SMBIOS_API_SUCCESS;
+    const char* last_error_message = NULL;
+
+    // bios_data struct got malloced on heap -> don't forget to free!!
+    SMBiosData *bios_data = SMBIOS_get_tables();
+    if (bios_data == NULL)
+        return SMBIOS_API_GET_TABLE_ERROR;
+
+    SMBiosFieldAmount field_stats = {0};
+    last_return_code = _SMBIOS_get_field_stats(bios_data, &field_stats);
+    if (last_return_code != SMBIOS_API_SUCCESS)
+    {
+        goto cleanup;
+    }
+//TODO: Check if at least one field isn't zero
+
+    
+    parsed_data = _SMBIOS_create_parsed_data(field_stats);
+    if (parsed_data == NULL)
+    {
+        last_return_code = SMBIOS_API_PARSED_DATA_CREATION_ERROR;
+        goto cleanup;
+    }
+
+
+
+
+// Make sure we start at the beginning. Also malloc doesn't initialize it
+    bios_data->read_pos = 0;
+    last_return_code = SMBIOS_API_DID_NOT_FIND_END_TABLE;
+    
+//LOOP
+    while (bios_data->read_pos < bios_data->length)
+    {
+        size_t available_data_bytes = bios_data->length - bios_data->read_pos;
         if (available_data_bytes < SMBIOS_HEADER_SIZE)
         {
             last_return_code = SMBIOS_API_UNEXPECTED_BUFFER_END;
@@ -120,7 +272,6 @@ SMBiosApiResult SMBIOS_create_json(void)
 
 //Inclusive of header
         size_t formatted_length = header.length;
-
         if (formatted_length > available_data_bytes)
         {
             last_return_code = SMBIOS_API_UNEXPECTED_BUFFER_END;
@@ -134,7 +285,7 @@ SMBiosApiResult SMBIOS_create_json(void)
             goto cleanup;
         }
 
-//TODO: Read extra 4 bytes and also read 2 null bytes. Does it really matter? It is the last table!
+
         if (header.type == SMBIOS_TYPE_END_OF_TABLE)
         {
             if (header.length != SMBIOS_HEADER_SIZE || string_area.length != 2)
@@ -152,16 +303,30 @@ SMBiosApiResult SMBIOS_create_json(void)
         switch (header.type)
         {
 
+
+
+
         case SMBIOS_TYPE_RAM:
         {
-            SMBIOS_Struct_MemoryDeviceRaw memory_device;
-            _SMBIOS_COPY_RAW(memory_device, bios_data, header);
 
-            // Now do something else but defined in type_functions ig?
-            // update read pos because after the whole length there comes strings
+            if (parsed_data->ram_count >= field_stats.ram_info_amount)
+            {
+                last_return_code = SMBIOS_API_UNKNOWN_ERROR;
+                goto cleanup;
+            }
+            
+            SMBIOS_Struct_MemoryDeviceRaw ram_info_raw;
+            _SMBIOS_COPY_RAW(ram_info_raw, bios_data, header);
 
+            parsed_data->ram_infos[parsed_data->ram_count] = 
+                SMBIOS_get_ram_info(bios_data, &ram_info_raw, &string_area, detail_level);
+
+            parsed_data->ram_count++;
             break;
         }
+
+
+
 
 
 // Every unsupported field gets skipped as default so I don't have to include everything
@@ -176,11 +341,20 @@ SMBiosApiResult SMBIOS_create_json(void)
 
 // MAIN Switch statement end
 
-    // Uses the enum value of last_return_code (type of SMBIOSApiResult) to tell the user what happened
+// Uses the enum value of last_return_code (type of SMBIOSApiResult) to tell the user what happened
 cleanup:
-    free(bios_data);
+
+    if (last_return_code == SMBIOS_API_SUCCESS)
+    {
+        parsed_data->raw_data = bios_data;
+        *dest_data = parsed_data;
+    }
+    else
+    {
+        SMBIOS_destroy_parsed_data(parsed_data);
+        free(bios_data);
+    }
+
     return last_return_code;
-
-
 
 }

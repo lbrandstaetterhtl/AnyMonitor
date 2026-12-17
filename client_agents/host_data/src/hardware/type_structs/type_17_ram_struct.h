@@ -97,14 +97,14 @@ typedef struct
 
 typedef struct
 {
-    char* manufacturer;
-    char* serial_number;
-    char* asset_tag;
-    char* part_number;
-    char* bank_locator;
-    char* firmware_version;
+    const char* manufacturer;
+    const char* serial_number;
+    const char* asset_tag;
+    const char* part_number;
+    const char* bank_locator;
+    const char* firmware_version;
 
-    int16_t form_factor;
+    const char* form_factor;
     int16_t ranks;
 
     int32_t total_width_bits;
@@ -116,7 +116,6 @@ typedef struct
 
 } RAMInfoDetailed;
 
-
 typedef struct
 {
     int32_t handle;
@@ -127,7 +126,7 @@ typedef struct
 
     int32_t type_detail;
 
-    int16_t memory_technology;
+    const char* memory_technology;
     int32_t memory_operating_mode_capability;
 
     int64_t non_volatile_size_bytes;
@@ -155,12 +154,13 @@ typedef struct
 
     RAMInfoDefault basic;
 
-    RAMInfoDetailed* detailed;
-    RAMInfoFull* full;
+    int has_detailed_info;
+    RAMInfoDetailed detailed;
+
+    int has_full_info;
+    RAMInfoFull full;
 
 } RAMInfo;
-
-
 
 
 
