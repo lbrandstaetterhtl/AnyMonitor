@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#define SMBIOS_SUPPORTED_MAJOR_VERSION 3
+#define SMBIOS_SUPPORTED_MINOR_VERSION 10
+#define SMBIOS_SUPPORTED_VERSION_STRING "3.10"
+
 struct _SMBiosData{
     uint8_t major_version;
     uint8_t minor_version;
@@ -13,6 +17,8 @@ struct _SMBiosData{
     uint8_t table_data[];
 
 };
+
+
 
 #define SMBIOS_HEADER_SIZE 4
 

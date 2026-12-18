@@ -1,7 +1,7 @@
 #ifndef SMBIOS_LINUX_H
 #define SMBIOS_LINUX_H
 
-#include "../../hardware/smbios.h"
+#include "../../hardware/smbios/smbios.h"
 
 
 

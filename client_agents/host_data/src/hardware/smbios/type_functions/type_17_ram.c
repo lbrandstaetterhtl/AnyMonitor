@@ -1,8 +1,8 @@
 #include "../type_structs/type_17_ram_struct.h"
-#include "../../shared/makros.h"
+#include "../../../shared/makros.h"
 
 #include "../smbios_string.h"
-#include "../../shared/read.h"
+#include "../../../shared/read.h"
 
 #include "../smbios_types.h"
 

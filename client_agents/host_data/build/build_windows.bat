@@ -73,9 +73,12 @@ echo [BUILD] Using MSVC
 call :prepare_output
 if errorlevel 1 exit /b 1
 cl /nologo /TC /std:c11 /O2 /W4 /MT /LD ^
-    "%ROOT%\src\hardware\smbios_api.c" ^
-    "%ROOT%\src\hardware\smbios_string.c" ^
-    "%ROOT%\src\hardware\type_functions\type_17_ram.c" ^
+    "%ROOT%\src\hardware\smbios\smbios_api.c" ^
+    "%ROOT%\src\hardware\smbios\smbios_string.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_17_ram.c" ^
+    "%ROOT%\src\output\json\json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_json_api.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_17_ram_json.c" ^
     "%ROOT%\src\shared\read.c" ^
     "%ROOT%\src\platform\windows\smbios_windows.c" ^
     /Fe:host_data.dll /link /DEF:host_data.def /IMPLIB:host_data.lib kernel32.lib
@@ -91,9 +94,12 @@ for %%I in ("%GCC%") do set "PATH=%%~dpI;%PATH%"
 call :prepare_output
 if errorlevel 1 exit /b 1
 "%GCC%" -std=c11 -O2 -Wall -Wextra -shared -static-libgcc ^
-    "%ROOT%\src\hardware\smbios_api.c" ^
-    "%ROOT%\src\hardware\smbios_string.c" ^
-    "%ROOT%\src\hardware\type_functions\type_17_ram.c" ^
+    "%ROOT%\src\hardware\smbios\smbios_api.c" ^
+    "%ROOT%\src\hardware\smbios\smbios_string.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_17_ram.c" ^
+    "%ROOT%\src\output\json\json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_json_api.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_17_ram_json.c" ^
     "%ROOT%\src\shared\read.c" ^
     "%ROOT%\src\platform\windows\smbios_windows.c" ^
     host_data.def -o host_data.dll -Wl,--out-implib,libhost_data.dll.a -lkernel32
@@ -110,7 +116,7 @@ popd
 echo.
 echo [OK] "%OUT%\host_data.dll"
 echo [OK] "%OUT%\test_smbios.exe"
-echo Test: "%OUT%\test_smbios.exe" --detail full
+echo Test: "%OUT%\test_smbios.exe" --detail full -o hardware.json
 exit /b 0
 
 :build_failed
@@ -130,6 +136,11 @@ rem Explicit public DLL exports, no source changes needed.
 >>host_data.def echo EXPORTS
 >>host_data.def echo     SMBIOS_get_parsed_data
 >>host_data.def echo     SMBIOS_destroy_parsed_data
+>>host_data.def echo     SMBIOS_JSON_get_parsed_data_and_convert_export_to_json
+>>host_data.def echo     SMBIOS_JSON_convert_and_export_parsed_data_to_json
+>>host_data.def echo     SMBIOS_JSON_convert_and_add_parsed_data_to_json
+>>host_data.def echo     JSON_create
+>>host_data.def echo     JSON_finish_and_destroy
 if errorlevel 1 goto prepare_failed
 exit /b 0
 

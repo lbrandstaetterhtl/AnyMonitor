@@ -2,7 +2,7 @@
 #define SMBIOS_WINDOWS_H
 
 #include <windows.h>
-#include "../../hardware/smbios.h"
+#include "../../hardware/smbios/smbios.h"
 
 struct _RawSMBIOSDataWindows
 {

@@ -18,7 +18,7 @@ typedef struct
 
 } JSONWriter;
 
-JSONWriter* JSON_create(char* json_file, size_t index_depth);
+JSONWriter* JSON_create(const char* json_file, size_t index_depth);
 void JSON_finish_and_destroy(JSONWriter* writer);
 
 void JSON_write_escaped_string(JSONWriter* writer, const char* string);

@@ -3,16 +3,16 @@
 #include "smbios_string.h"
 #include "smbios.h"
 
-#include "../shared/read.h"
+#include "../../shared/read.h"
 
 
 #include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
-#include "../platform/windows/smbios_windows.h"
+#include "../../platform/windows/smbios_windows.h"
 #elif __linux__
-#include "../platform/linux/smbios_linux.h"
+#include "../../platform/linux/smbios_linux.h"
 
 #endif
 
@@ -220,7 +220,7 @@ SMBiosApiResult SMBIOS_get_parsed_data(SMBiosParsedData** dest_data, SMBiosDataD
         
     SMBiosParsedData* parsed_data = NULL;
     SMBiosApiResult last_return_code = SMBIOS_API_SUCCESS;
-    const char* last_error_message = NULL;
+
 
     // bios_data struct got malloced on heap -> don't forget to free!!
     SMBiosData *bios_data = SMBIOS_get_tables();
@@ -266,7 +266,6 @@ SMBiosApiResult SMBIOS_get_parsed_data(SMBiosParsedData** dest_data, SMBiosDataD
         if (header.length < SMBIOS_HEADER_SIZE)
         {
             last_return_code = SMBIOS_API_INVALID_TABLE_HEADER;
-            last_error_message = "Invalid header length detected";
             goto cleanup;
         }
 
@@ -295,7 +294,6 @@ SMBiosApiResult SMBIOS_get_parsed_data(SMBiosParsedData** dest_data, SMBiosDataD
             }
 
             last_return_code = SMBIOS_API_SUCCESS;
-            last_error_message = "Successfully reached end of table!";
             goto cleanup;
         }
 
@@ -347,6 +345,9 @@ cleanup:
     if (last_return_code == SMBIOS_API_SUCCESS)
     {
         parsed_data->raw_data = bios_data;
+        parsed_data->detail_level = detail_level;
+
+
         *dest_data = parsed_data;
     }
     else

@@ -3,8 +3,11 @@
 
 
 //Opens a destination file, allocates memory in heap for the writer and starts the json file with {
-JSONWriter* JSON_create(char* json_file, size_t index_depth)
+JSONWriter* JSON_create(const char* json_file, size_t index_depth)
 {
+    if (json_file == NULL || *json_file == '\0')
+        return NULL;
+
     FILE* f = fopen(json_file, "w");
     if (f == NULL)
         return NULL;

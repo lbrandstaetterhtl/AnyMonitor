@@ -2,7 +2,7 @@
 #define SMBIOS_STRING_H
 
 #include "smbios.h"
-#include "../shared/makros.h"
+#include "../../shared/makros.h"
 
 #include <stdint.h>
 #include <stddef.h>
