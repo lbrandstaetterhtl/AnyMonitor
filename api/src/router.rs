@@ -1,6 +1,6 @@
 ﻿use crate::app_state::AppState;
 use crate::monitor::{ MonitorInfo, MonitorStrat};
-use crate::requests::{AgentReq, CheckReq, HeartBeatReq, MonitorReq};
+use crate::requests::{AgentReq, CheckReq, ClientReq, HeartBeatReq, MonitorReq};
 use axum::extract::{ConnectInfo, OriginalUri, Path, Request, State};
 use axum::http::{header, HeaderMap, Method};
 use axum::routing::{delete, get, post};
@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use axum::middleware::Next;
 use sysinfo::ProcessesToUpdate;
 use uuid::Uuid;
+use subtle::ConstantTimeEq;
 
 /// Health check without auth:
 /// 1. Return {"message": "OK"}
@@ -40,12 +41,16 @@ pub fn get_router() -> Router<AppState> {
         .route("/register", post(register_agent))
         .route("/delete/{id}", delete(delete_agent));
 
+    let client_routes = Router::new()
+        .route("/register", post(register_client));
+
     Router::new()
         .route("/", get(root))
         .route("/status", get(status))
         .nest("/monitor", monitor_routes)
         .route("/ui", get(ui))
         .nest("/agent", agent_routes)
+        .nest("/client", client_routes)
 }
 
 /// GET /status:
@@ -233,9 +238,28 @@ fn require_token(headers: HeaderMap, state: AppState, addr: SocketAddr, path: St
     }
 }
 
+fn require_api_key(headers: HeaderMap, state: AppState, addr: SocketAddr, path: String) -> Result<(), Errors> {
+    let given = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or("");
+
+    if given.is_empty() {
+        return Err(Errors::NoApiKey { ip: addr.ip(), path });
+    }
+
+    let given_key = Config::hash_token(given);
+
+    let key = state.config.api_key.clone();
+
+    if !bool::from(given_key.ct_eq(&key)) {
+        return Err(Errors::InvalidApiKey {ip: addr.ip(), path})
+    }
+
+    Ok(())
+}
+
 use crate::errors::{Errors, LogAndReturn};
 use axum::response::{Html, IntoResponse, Response};
 use chrono::{Local};
+use helpers::config::Config;
 use crate::checks::Heartbeat;
 use crate::responses::{ProcessInfo, StatusResponse};
 
@@ -501,4 +525,24 @@ pub async fn access_log(State(state): State<AppState>, ConnectInfo(addr): Connec
     );
 
     resp
+}
+
+pub async fn register_client(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, _: Method, OriginalUri(uri): OriginalUri, headers: HeaderMap, Json(req): Json<ClientReq>) -> Result<Json<Value>, Errors> {
+    require_api_key(headers, state.clone(), addr, uri.to_string()).runtime_log_and_return(&state.logger)?;
+
+    let name = req.name.clone();
+    let version = req.version.clone();
+    let platform = req.platform.clone();
+    let ip= match addr {
+        SocketAddr::V4(ip) => ip.ip().clone(),
+        SocketAddr::V6(_) => return Err(Errors::Unknown {e: "invalid Ip address".to_string()})
+    };
+
+    let id = state.register_client(name, version, platform, ip).await.runtime_log_and_return(&state.logger)?;
+
+    let client = state.get_client_with_id(id).runtime_log_and_return(&state.logger)?;
+
+    let k = client.get_k(&state).runtime_log_and_return(&state.logger)?;
+
+    Ok(Json(json!({"message": "successfully registered client", "id": id, "client_token": hex::encode(k)})))
 }

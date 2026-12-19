@@ -90,7 +90,9 @@
     #detailSub { font-size: 11px; }
 
     pre { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; background: Canvas; }
-    #agentJson, #configJson { margin: 6px 0; max-height: 200px; overflow: auto; }
+    #agentJson { margin: 6px 0; max-height: 200px; overflow: auto; }
+    #clientPanel form { margin: 0; }
+    #clientPanel .hint { flex-basis: 100%; margin: 2px 0 0; }
     #log { max-height: 340px; overflow: auto; margin-top: 6px; }
 
     /* Server-Antworten */
@@ -116,8 +118,28 @@
   <span class="spacer"></span>
   <label class="chk"><input id="autoRefresh" type="checkbox"> Auto (10 s)</label>
   <button id="btnRefresh">Aktualisieren</button>
-  <input id="key" type="password" autocomplete="off" placeholder="API-Key" style="width: 170px">
+  <button id="btnClient" class="secondary">Client</button>
 </header>
+<div id="clientPanel" class="card" hidden style="margin-top: 8px">
+  <form id="clientForm">
+    <b>Client-Zugang</b>
+    <input id="clientId" placeholder="Client-ID (UUID)" style="width: 290px" class="mono">
+    <input id="clientName" placeholder="Name" style="width: 120px">
+    <input id="clientPlatform" placeholder="Plattform" style="width: 100px">
+    <input id="clientToken" type="password" autocomplete="off" placeholder="Client-Token (64 Hex)" style="width: 220px" class="mono">
+    <button>Speichern</button>
+    <span class="hint">Signatur: hex(HMAC-SHA256(token, name \n plattform \n timestamp \n pfad \n methode)). Wird im Browser gespeichert.</span>
+  </form>
+  <form id="clientRegForm" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line)">
+    <b>Neuen Client registrieren</b>
+    <input id="regApiKey" type="password" autocomplete="off" placeholder="API-Key" style="width: 170px">
+    <input id="regName" placeholder="Name" value="web-ui" style="width: 120px">
+    <input id="regPlatform" placeholder="Plattform" value="web" style="width: 100px">
+    <input id="regVersion" placeholder="Version" value="1.0" style="width: 70px">
+    <button>Registrieren</button>
+    <span class="hint"><code>POST /client/register</code> mit <code>x-api-key</code>. ID und Token werden oben eingetragen und gespeichert. Pro IP nur ein Client möglich (ip ist UNIQUE).</span>
+  </form>
+</div>
 <p id="msg"></p>
 
 <div class="stats">
@@ -168,7 +190,7 @@
           <thead>
           <tr><th>Zustand</th><th>Ziel</th><th>Strategie</th><th class="r">Intervall</th><th class="r">Ergebn.</th><th>Von</th><th></th></tr>
           </thead>
-          <tbody id="monitors"><tr><td colspan="7" class="muted">API-Key eingeben und aktualisieren.</td></tr></tbody>
+          <tbody id="monitors"><tr><td colspan="7" class="muted">Client-Daten eintragen (Knopf „Client“) und aktualisieren.</td></tr></tbody>
         </table>
       </div>
     </section>
@@ -212,16 +234,14 @@
       <div id="agentResult" hidden>
         <p class="hint">
           Token wird nicht gespeichert, sondern aus der ID abgeleitet. Ablauf: Heartbeat-Monitor starten →
-          Agent holt einmal <code>GET /agent/config/{id}</code> → signierte Heartbeats. Pausiert = 406.
+          signierte Heartbeats. Pausiert = 406.
         </p>
         <pre id="agentJson"></pre>
-        <pre id="configJson" hidden></pre>
         <form id="agentMonitorForm">
           <label>alle <input id="agentInterval" type="number" min="5" max="3600" value="10" style="width: 56px"> s</label>
           <label>Toleranz <input id="agentTimeout" type="number" min="100" max="15000" step="100" value="5000" style="width: 70px"> ms</label>
           <label class="chk"><input id="agentLogging" type="checkbox" checked> Logging</label>
           <button>Monitor starten</button>
-          <button type="button" id="btnConfig" class="secondary small">Config abrufen</button>
           <button type="button" id="btnBeat" class="secondary small">Heartbeat senden</button>
           <button type="button" id="btnDeleteAgent" class="danger small">Löschen</button>
         </form>
@@ -248,7 +268,7 @@
   <div class="card-head" style="margin-top: 8px">
     <button id="btnRunAll">Alle ausführen</button>
     <label class="chk"><input id="testOnlyBad" type="checkbox"> nur fehlgeschlagene</label>
-    <span class="muted">„Erwartet“ = Verhalten einer sauberen API. Testmonitore und Test-Agents werden danach wieder entfernt.</span>
+    <span class="muted">„Erwartet“ = Verhalten einer sauberen API. Testmonitore und Test-Agents werden danach wieder entfernt. Braucht eingetragene Client-Daten.</span>
   </div>
   <div id="testsTable">
     <table>
@@ -265,11 +285,67 @@
 
   // ---------- API ----------
 
-  $("key").value = localStorage.getItem("am.key") ?? "";
-  $("key").onchange = () => {
-    localStorage.setItem("am.key", $("key").value);
+  // Client-Zugangsdaten: { id, name, platform, token } (token = abgeleiteter Client-Key K als Hex)
+  const CLIENT_FIELDS = { id: "clientId", name: "clientName", platform: "clientPlatform", token: "clientToken" };
+  const client = () => Object.fromEntries(Object.entries(CLIENT_FIELDS).map(([k, el]) => [k, $(el).value.trim()]));
+  const hasClient = () => Object.values(client()).every(Boolean);
+
+  const savedClient = parseJson(localStorage.getItem("am.client") ?? "") ?? {};
+  for (const [k, el] of Object.entries(CLIENT_FIELDS)) $(el).value = savedClient[k] ?? "";
+  $("clientPanel").hidden = hasClient();
+  $("regApiKey").value = localStorage.getItem("am.key") ?? "";
+
+  $("btnClient").onclick = () => { $("clientPanel").hidden = !$("clientPanel").hidden; };
+  $("clientForm").onsubmit = (e) => {
+    e.preventDefault();
+    localStorage.setItem("am.client", JSON.stringify(client()));
+    $("clientPanel").hidden = true;
     run(refresh);
   };
+
+  // Client registrieren: POST /client/register mit x-api-key, {name, version, platform} → {id, client_token}
+  const clientRegBody = (overrides = {}) => ({
+    name: $("regName").value.trim(),
+    platform: $("regPlatform").value.trim(),
+    version: $("regVersion").value.trim(),
+    ...overrides,
+  });
+  const registerClient = (apiKey, body) => {
+    const headers = { "Content-Type": "application/json" };
+    if (apiKey !== null) headers["x-api-key"] = apiKey;
+    return send("POST", "/client/register", { headers, body: typeof body === "string" ? body : JSON.stringify(body) });
+  };
+
+  $("clientRegForm").onsubmit = (e) => {
+    e.preventDefault();
+    run(async () => {
+      const apiKey = $("regApiKey").value;
+      localStorage.setItem("am.key", apiKey);
+      const body = clientRegBody();
+      const { res, text } = await registerClient(apiKey, body);
+      if (!res.ok) throw toError(res, text);
+      const j = JSON.parse(text);
+      $("clientId").value = j.id;
+      $("clientName").value = body.name;
+      $("clientPlatform").value = body.platform;
+      $("clientToken").value = j.client_token;
+      localStorage.setItem("am.client", JSON.stringify(client()));
+      $("clientPanel").hidden = true;
+      await refresh();
+    });
+  };
+
+  // Signatur-Header eines Clients. Optionen zum absichtlichen Verfälschen in den Tests:
+  // ts = eigener Zeitstempel, signPath / signMethod = anderer Pfad / andere Methode in der Signatur,
+  // hmac = fester Wert, noId = ohne x-client-id
+  function clientHeaders(c, method, path, { ts = nowTs(), signPath = path, signMethod = method, hmac, noId = false } = {}) {
+    const headers = {
+      "x-timestamp": ts,
+      "x-hmac": hmac ?? signClient(c.token, c.name, c.platform, ts, signPath.split("?")[0], signMethod),
+    };
+    if (!noId) headers["x-client-id"] = c.id;
+    return headers;
+  }
 
   // Alle Requests laufen hier durch, damit jede Antwort im Bereich "Server-Antworten" landet.
   async function send(method, path, { headers = {}, body } = {}) {
@@ -300,7 +376,7 @@
   }
 
   async function api(method, path, body) {
-    const headers = { "x-api-key": $("key").value };
+    const headers = clientHeaders(client(), method, path);
     if (body) headers["Content-Type"] = "application/json";
 
     const { res, text } = await send(method, path, { headers, body: body && JSON.stringify(body) });
@@ -310,7 +386,7 @@
 
   // wie api(), aber für Antworten, die Text und kein JSON sind (z. B. Log-Dateien)
   async function apiText(path) {
-    const { res, text } = await send("GET", path, { headers: { "x-api-key": $("key").value } });
+    const { res, text } = await send("GET", path, { headers: clientHeaders(client(), "GET", path) });
     if (!res.ok) throw toError(res, text);
     return text;
   }
@@ -365,7 +441,9 @@
       await action();
       $("msg").textContent = "";
     } catch (e) {
-      $("msg").textContent = e.status === 401 ? `API-Key fehlt oder ist falsch. (${e.message})` : e.message;
+      $("msg").textContent = e.status === 401
+              ? `Client-Signatur abgelehnt: ID, Name, Plattform oder Token falsch, oder Uhr geht falsch. (${e.message})`
+              : e.message;
     }
   }
 
@@ -524,13 +602,19 @@
   const bytesToHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   const normalizeMac = (mac) => mac.replace(/[^0-9a-fA-F]/g, "").toLowerCase();
 
-  // Signatur wie im Agent-Protokoll: hex(HMAC-SHA256(token, normalisierte_mac + timestamp + pfad))
-  function signAgent(tokenHex, mac, ts, path) {
-    const msg = new TextEncoder().encode(normalizeMac(mac) + ts + path);
-    return bytesToHex(hmacSha256(hexToBytes(tokenHex), msg));
+  const hmacHex = (tokenHex, text) => bytesToHex(hmacSha256(hexToBytes(tokenHex), new TextEncoder().encode(text)));
+
+  // Agent: hex(HMAC-SHA256(agent_token, normalisierte_mac \n timestamp \n pfad \n methode))
+  function signAgent(tokenHex, mac, ts, path, method) {
+    return hmacHex(tokenHex, [normalizeMac(mac), ts, path, method].join("\n"));
   }
 
-  // vollständiger Heartbeat-Body, wie der Server ihn seit a76f908 verlangt
+  // Client: hex(HMAC-SHA256(client_token, name \n plattform \n timestamp \n pfad \n methode))
+  function signClient(tokenHex, name, platform, ts, path, method) {
+    return hmacHex(tokenHex, [name, platform, ts, path, method].join("\n"));
+  }
+
+  // vollständiger Heartbeat-Body (HeartBeatReq)
   function heartbeatPayload(id, mac, overrides = {}) {
     return {
       id,
@@ -539,7 +623,11 @@
       agent_version: "ui-test",
       last_update: new Date(Date.now() - 86400000).toISOString(),
       pending_reboot: false,
+      pending_update: false,
       logged_in_user: "ui",
+      cpu_usage: 12.5,
+      ram_usage: 48.0,
+      volume_storage: { "C:": 71.4 },
       ...overrides,
     };
   }
@@ -588,7 +676,7 @@
 
   // lädt Monitorliste und, falls einer ausgewählt ist, dessen Verlauf und Log
   async function refresh() {
-    if (!$("key").value) return;
+    if (!hasClient()) return;
 
     const [{ infos }] = await Promise.all([api("GET", "/monitor/info/all"), loadStatus()]);
     monitors = infos;
@@ -738,7 +826,6 @@
       });
 
       lastAgent = { id: res.id, token: res.agent_token, mac };
-      $("configJson").hidden = true;
       $("agentJson").textContent =
               JSON.stringify({ server_url: location.origin, agent_id: res.id, token: res.agent_token }, null, 2) +
               `\n\nStart: python agent.py ${location.origin} ${res.id} ${res.agent_token}`;
@@ -768,31 +855,14 @@
     $("beatResult").className = res.status >= 200 && res.status < 300 ? "ok" : "bad";
   }
 
-  // 3a. Config abrufen wie der Agent beim ersten Start: GET /agent/config/{id}, signiert, ohne API-Key
-  //     Antwort: {"config": {mac, hostname, agent_auth: {id, agent_token}, agent_config: {interval_sec, timeout_ms, logging}}}
-  $("btnConfig").onclick = async () => {
-    if (!lastAgent) return;
-    const res = await fetchConfig(lastAgent.id, lastAgent.token, lastAgent.mac);
-    const config = parseJson(res.text)?.config;
-    if (res.status === 200 && config) {
-      $("beatResult").textContent = "200 Config erhalten";
-      $("beatResult").className = "ok";
-      $("configJson").textContent = JSON.stringify(config, null, 2);
-      $("configJson").hidden = false;
-    } else {
-      showAgentResult(res);
-      $("configJson").hidden = true;
-    }
-  };
-
-  // 3b. Heartbeat wie ein Agent schicken: heartbeatPayload() + x-timestamp + x-hmac, ohne API-Key
+  // 3. Heartbeat wie ein Agent schicken: heartbeatPayload() + x-timestamp + x-hmac, ohne Client-Signatur
   $("btnBeat").onclick = async () => {
     if (!lastAgent) return;
     showAgentResult(await sendBeat(lastAgent.id, lastAgent.token, lastAgent.mac, { agent_version: "ui" }));
     run(refresh);
   };
 
-  // 4. Agent löschen: DELETE /agent/delete/{id} nur mit x-api-key
+  // 4. Agent löschen: DELETE /agent/delete/{id} mit Client-Signatur
   //    Der Server stoppt dabei auch den Heartbeat-Monitor des Agents.
   $("btnDeleteAgent").onclick = async () => {
     if (!lastAgent) return;
@@ -804,7 +874,6 @@
       if (selectedId === lastAgent.id) select(null);
       lastAgent = null;
       $("agentJson").textContent = "";
-      $("configJson").hidden = true;
       $("agentResult").hidden = true;
     }
     run(refresh);
@@ -955,11 +1024,11 @@
 
   const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
 
-  // Request ohne die Komfortfunktionen von api(): eigener Key, eigener Body, eigener Content-Type
-  // key: null = kein x-api-key; extra: zusätzliche Header (z. B. x-timestamp / x-hmac)
-  async function raw(method, path, { key = $("key").value, extra = {}, body, contentType = "application/json" } = {}) {
-    const headers = { ...extra };
-    if (key !== null) headers["x-api-key"] = key;
+  // Request ohne die Komfortfunktionen von api(): eigene Signatur, eigener Body, eigener Content-Type
+  // auth: null = ohne Client-Signatur, sonst Client-Daten (Standard: die eingetragenen);
+  // sign: Optionen für clientHeaders (verfälschte Signaturen); extra: zusätzliche Header (z. B. Agent-Signatur)
+  async function raw(method, path, { auth = client(), sign = {}, extra = {}, body, contentType = "application/json" } = {}) {
+    const headers = auth === null ? { ...extra } : { ...clientHeaders(auth, method, path, sign), ...extra };
     if (body !== undefined) headers["Content-Type"] = contentType;
 
     try {
@@ -1028,26 +1097,36 @@
   const nowTs = () => String(Math.floor(Date.now() / 1000));
 
   // Signatur-Header wie ein Agent. Optionen zum absichtlichen Verfälschen in den Tests:
-  // ts = eigener Zeitstempel, signPath = anderer Pfad in der Signatur, rawMac = MAC ohne Normalisierung signieren, hmac = fester Wert
-  function signedHeaders(token, mac, path, { ts = nowTs(), signPath = path, rawMac = false, hmac } = {}) {
+  // ts = eigener Zeitstempel, signPath / signMethod = anderer Pfad / andere Methode in der Signatur,
+  // rawMac = MAC ohne Normalisierung signieren, hmac = fester Wert
+  function signedHeaders(token, mac, path, method, { ts = nowTs(), signPath = path, signMethod = method, rawMac = false, hmac } = {}) {
     const sig = hmac ?? (rawMac
-            ? bytesToHex(hmacSha256(hexToBytes(token), new TextEncoder().encode(mac + ts + signPath)))
-            : signAgent(token, mac, ts, signPath));
+            ? hmacHex(token, [mac, ts, signPath, signMethod].join("\n"))
+            : signAgent(token, mac, ts, signPath, signMethod));
     return { "x-timestamp": ts, "x-hmac": sig };
   }
 
-  // Heartbeat wie ein Agent: signiert, ohne API-Key
+  const beatHeaders = (token, mac, sign = {}) => signedHeaders(token, mac, "/agent/heartbeat", "POST", sign);
+
+  // Heartbeat wie ein Agent: Agent-Signatur, ohne Client-Signatur
   const sendBeat = (id, token, mac, overrides, sign = {}) =>
-          raw("POST", "/agent/heartbeat", { key: null, extra: signedHeaders(token, mac, "/agent/heartbeat", sign), body: beatBody(id, mac, overrides) });
+          raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac, sign), body: beatBody(id, mac, overrides) });
 
-  // Config abrufen wie ein Agent: signiert, ohne API-Key
-  const fetchConfig = (id, token, mac, sign = {}) => {
-    const path = `/agent/config/${id}`;
-    return raw("GET", path, { key: null, extra: signedHeaders(token, mac, path, sign) });
-  };
-
-  // Agent löschen: nur API-Key; Antwort {"message": ...}
+  // Agent löschen: Client-Signatur; Antwort {"message": ...}
   const deleteAgent = (id) => raw("DELETE", `/agent/delete/${id}`);
+
+  // Client-Registrierung als Test: nur Statuscode und Text
+  async function rawReg(apiKey, body) {
+    try {
+      const { res, text } = await registerClient(apiKey, body);
+      return { status: res.status, text };
+    } catch {
+      return { status: 0, text: "Keine Antwort" };
+    }
+  }
+
+  // falscher Client: gleiche Daten, aber zufälliger Token
+  const wrongTokenClient = () => ({ ...client(), token: randomHex(32) });
 
   // Registrierung, bei der nur der Statuscode zählt
   const register = (options) => raw("POST", "/agent/register", options);
@@ -1100,10 +1179,31 @@
   }
 
   const scenarios = [
-    // ---- API-Key ----
-    { name: "Falscher API-Key", expect: 401, run: () => raw("GET", "/status", { key: "falsch" }) },
-    { name: "Kein API-Key", expect: 401, run: () => raw("GET", "/status", { key: null }) },
-    { name: "Falscher Key + kaputter Body", expect: 401, run: () => raw("POST", "/monitor/start", { key: "falsch", body: "kein json" }) },
+    // ---- Client-Signatur ----
+    { name: "Ohne Signatur-Header", expect: 401, run: () => raw("GET", "/status", { auth: null }) },
+    { name: "Ohne x-client-id", expect: 401, run: () => raw("GET", "/status", { sign: { noId: true } }) },
+    { name: "x-client-id ist keine UUID", expect: 401, run: () => raw("GET", "/status", { auth: { ...client(), id: "abc" } }) },
+    { name: "Unbekannte Client-ID", expect: 404, run: () => raw("GET", "/status", { auth: { ...client(), id: UNKNOWN_ID } }) },
+    { name: "Richtige Signatur", expect: 200, run: () => raw("GET", "/status") },
+    { name: "Falscher Token", expect: 401, run: () => raw("GET", "/status", { auth: wrongTokenClient() }) },
+    { name: "Falscher Name signiert", expect: 401, run: () => raw("GET", "/status", { auth: { ...client(), name: client().name + "x" } }) },
+    { name: "Falsche Plattform signiert", expect: 401, run: () => raw("GET", "/status", { auth: { ...client(), platform: client().platform + "x" } }) },
+    { name: "Falscher Pfad signiert", expect: 401, run: () => raw("GET", "/status", { sign: { signPath: "/monitor/info/all" } }) },
+    { name: "Falsche Methode signiert (POST statt GET)", expect: 401, run: () => raw("GET", "/status", { sign: { signMethod: "POST" } }) },
+    { name: "Signatur kein Hex (\"xyz\")", expect: 401, run: () => raw("GET", "/status", { sign: { hmac: "xyz" } }) },
+    { name: "Zeitstempel 120 s alt", expect: 401, run: () => raw("GET", "/status", { sign: { ts: String(Math.floor(Date.now() / 1000) - 120) } }) },
+    { name: "Zeitstempel 30 s alt (im Fenster)", expect: 200, run: () => raw("GET", "/status", { sign: { ts: String(Math.floor(Date.now() / 1000) - 30) } }) },
+    { name: "Signatur für /status auf /monitor/info/all verwenden", expect: 401, run: () => raw("GET", "/monitor/info/all", { sign: { signPath: "/status" } }) },
+    { name: "Falscher Token + kaputter Body", expect: 401, run: () => raw("POST", "/monitor/start", { auth: wrongTokenClient(), body: "kein json" }) },
+
+    // ---- Client-Registrierung (legt keine Clients an: pro IP ist nur einer erlaubt) ----
+    { name: "Client registrieren ohne API-Key", expect: 401, run: () => rawReg(null, clientRegBody()) },
+    { name: "Client registrieren mit falschem API-Key", expect: 401, run: () => rawReg("falsch", clientRegBody()) },
+    { name: "Client registrieren: Body ist kein JSON", expect: 400, run: () => rawReg($("regApiKey").value, "kein json") },
+    { name: "Client registrieren: name fehlt", expect: 422, run: () => {
+        const b = clientRegBody(); delete b.name;
+        return rawReg($("regApiKey").value, b);
+      } },
 
     // ---- IDs ----
     { name: "Unbekannte ID (History)", expect: 404, run: () => raw("GET", `/monitor/history/${UNKNOWN_ID}`) },
@@ -1112,7 +1212,7 @@
     { name: "Unbekannte ID pausieren", expect: 404, run: () => raw("POST", `/monitor/pause/${UNKNOWN_ID}`) },
     { name: "Unbekannte ID fortsetzen", expect: 404, run: () => raw("POST", `/monitor/resume/${UNKNOWN_ID}`) },
     { name: "Unbekannte ID (Log)", expect: 404, run: () => raw("GET", `/monitor/log/${UNKNOWN_ID}`) },
-    { name: "Log ohne API-Key", expect: 401, run: () => raw("GET", `/monitor/log/${UNKNOWN_ID}`, { key: null }) },
+    { name: "Log ohne Client-Signatur", expect: 401, run: () => raw("GET", `/monitor/log/${UNKNOWN_ID}`, { auth: null }) },
     { name: "ID ist keine UUID", expect: 400, run: () => raw("GET", "/monitor/history/abc") },
     { name: "Log-ID ist keine UUID", expect: 400, run: () => raw("GET", "/monitor/log/..%2F..%2Fconfig.json") },
 
@@ -1160,7 +1260,7 @@
     },
 
     // ---- Agent: Registrierung ----
-    { name: "Agent registrieren ohne API-Key", expect: 401, run: () => register({ key: null, body: registerBody() }) },
+    { name: "Agent registrieren ohne Client-Signatur", expect: 401, run: () => register({ auth: null, body: registerBody() }) },
     {
       name: "Agent registrieren: Antwort enthält id und agent_token (64 Hex)",
       expect: "id + agent_token",
@@ -1258,19 +1358,19 @@
       }),
     },
 
-    // ---- Agent: Signatur (gilt für Heartbeat und Config) ----
-    { name: "Signatur: Selbsttest gegen Testvektoren der Doku", expect: "ok", pass: (res) => res.status === 200, run: async () => {
+    // ---- Agent: Signatur ----
+    { name: "Signatur: Selbsttest gegen Testvektoren", expect: "ok", pass: (res) => res.status === 200, run: async () => {
         const t = "3f1c9a2e5b7d4e8a9c217d4e5f6a8b90c55ad015a3bf4f1b2b0b822cd15d6c1e";
-        const ok = signAgent(t, "AA:BB:CC:DD:EE:FF", "1765458480", "/agent/heartbeat") === "7de09be7b049ed6e178a0d7f1d51a7760af03adce837b3965bda41258fe5eae1"
-                && signAgent(t, "aabbccddeeff", "1765458480", "/agent/config/9b2d4e10-1c7a-4f55-8e2b-6a0f3d1e7c42") === "e28c91a6453dc1fe4833412930b3f026dbd2fa250d147f3fed509302af7fd741";
+        const ok = signAgent(t, "AA:BB:CC:DD:EE:FF", "1765458480", "/agent/heartbeat", "POST") === "7602580f88ae5a992aeafc001dc5f5b1c4b66fabaf2095a069e7de4828721767"
+                && signClient(t, "admin-ui", "web", "1765458480", "/status", "GET") === "4920e0d929d3a75d6026d5f3b246ffa955d7a5813324564840992655d2fbc111";
         return { status: ok ? 200 : 0, text: ok ? "UI signiert korrekt" : "UI-Implementierung falsch" };
       } },
     { name: "Heartbeat ohne Signatur-Header", expect: 401, run: () => withAgent(({ id, mac }) =>
-              raw("POST", "/agent/heartbeat", { key: null, body: beatBody(id, mac) })) },
+              raw("POST", "/agent/heartbeat", { auth: null, body: beatBody(id, mac) })) },
     { name: "Heartbeat nur mit x-hmac (ohne x-timestamp)", expect: 401, run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { key: null, extra: { "x-hmac": signAgent(token, mac, nowTs(), "/agent/heartbeat") }, body: beatBody(id, mac) })) },
+              raw("POST", "/agent/heartbeat", { auth: null, extra: { "x-hmac": signAgent(token, mac, nowTs(), "/agent/heartbeat", "POST") }, body: beatBody(id, mac) })) },
     { name: "Heartbeat für unbekannte Agent-ID", expect: 404, run: () => sendBeat(UNKNOWN_ID, randomHex(32), randomMac()) },
-    { name: "Test-Agent: Heartbeat mit richtiger Signatur, ohne API-Key", expect: 200, run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac)) },
+    { name: "Test-Agent: Heartbeat mit richtiger Signatur, ohne Client-Signatur", expect: 200, run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac)) },
     { name: "Test-Agent: Heartbeat mit falschem Token", expect: 401, run: () => withAgent(({ id, mac }) => sendBeat(id, randomHex(32), mac)) },
     { name: "Test-Agent: Token eines anderen Agents", expect: 401, run: () => withAgent((a) => withAgent((b) => sendBeat(a.id, b.token, a.mac))) },
     { name: "Test-Agent: Signatur kein Hex (\"xyz\")", expect: 401, run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac, {}, { hmac: "xyz" })) },
@@ -1285,7 +1385,9 @@
     { name: "Test-Agent: Zeitstempel keine Zahl (\"jetzt\")", expect: 401, run: () => withAgent(({ id, token, mac }) =>
               sendBeat(id, token, mac, {}, { ts: "jetzt" })) },
     { name: "Test-Agent: falschen Pfad signiert", expect: 401, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, {}, { signPath: "/agent/config/" + id })) },
+              sendBeat(id, token, mac, {}, { signPath: "/agent/delete/" + id })) },
+    { name: "Test-Agent: falsche Methode signiert (GET statt POST)", expect: 401, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, {}, { signMethod: "GET" })) },
     { name: "Test-Agent: MAC mit Doppelpunkten signiert", expect: 401, run: () => withAgent(({ id, token, mac }) =>
               sendBeat(id, token, mac, {}, { rawMac: true })) },
     {
@@ -1298,52 +1400,12 @@
       }),
     },
 
-    // ---- Agent: Config ----
-    {
-      name: "Test-Agent: Config abrufen (mac, hostname, agent_config)",
-      expect: "vollständig",
-      pass: (res) => {
-        const c = parseJson(res.text)?.config;
-        const m = c?.agent_config;
-        return res.status === 200
-                && c?.mac === normalizeMac(res.mac)
-                && c?.hostname === res.hostname
-                && m?.interval_sec === 5
-                && m?.timeout_ms === 2000
-                && m?.logging === true;
-      },
-      run: () => withAgent(async ({ id, token, hostname, mac }) => ({ ...(await fetchConfig(id, token, mac)), hostname, mac })),
-    },
-    {
-      name: "Test-Agent: Config enthält id und Token aus der Registrierung",
-      expect: "id + token",
-      pass: (res) => {
-        const a = parseJson(res.text)?.config?.agent_auth;
-        return res.status === 200 && a?.id === res.id && a?.agent_token === res.token;
-      },
-      run: () => withAgent(async ({ id, token, mac }) => ({ ...(await fetchConfig(id, token, mac)), id, token })),
-    },
-    {
-      name: "Test-Agent: Agent kann mit Token aus der Config signieren",
-      expect: 200,
-      run: () => withAgent(async ({ id, token, mac }) => {
-        const c = parseJson((await fetchConfig(id, token, mac)).text)?.config;
-        if (!c?.agent_auth?.agent_token) return { status: 0, text: "Config ohne agent_token" };
-        return sendBeat(c.agent_auth.id, c.agent_auth.agent_token, c.mac);
-      }),
-    },
-    { name: "Test-Agent: Config ohne gestarteten Monitor", expect: 404, run: () => withAgent(({ id, token, mac }) => fetchConfig(id, token, mac), { monitor: false }) },
-    { name: "Test-Agent: Config mit falschem Token", expect: 401, run: () => withAgent(({ id, mac }) => fetchConfig(id, randomHex(32), mac)) },
-    { name: "Test-Agent: Config mit falscher MAC signiert", expect: 401, run: () => withAgent(({ id, token }) => fetchConfig(id, token, randomMac())) },
-    { name: "Test-Agent: Config ohne Signatur-Header", expect: 401, run: () => withAgent(({ id }) => raw("GET", `/agent/config/${id}`, { key: null })) },
-    { name: "Config für unbekannte Agent-ID", expect: 404, run: () => fetchConfig(UNKNOWN_ID, randomHex(32), randomMac()) },
-
     // ---- Agent: Heartbeat-Inhalt ----
     {
       name: "Heartbeat: MAC fehlt im Body",
       expect: 422,
       run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { key: null, extra: signedHeaders(token, mac, "/agent/heartbeat"), body: beatBodyWithout(id, mac, "mac") })),
+              raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac), body: beatBodyWithout(id, mac, "mac") })),
     },
     {
       name: "Test-Agent: Heartbeat ohne gestarteten Monitor",
@@ -1354,13 +1416,13 @@
       name: "Test-Agent: Heartbeat mit falscher MAC im Body",
       expect: 406,
       run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { key: null, extra: signedHeaders(token, mac, "/agent/heartbeat"), body: beatBody(id, randomMac()) })),
+              raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac), body: beatBody(id, randomMac()) })),
     },
     {
       name: "Test-Agent: Heartbeat mit ungültiger MAC im Body (\"xyz\")",
       expect: 400,
       run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { key: null, extra: signedHeaders(token, mac, "/agent/heartbeat"), body: beatBody(id, "xyz") })),
+              raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac), body: beatBody(id, "xyz") })),
     },
     { name: "Test-Agent: Heartbeat mit agent_version über 10 Zeichen", expect: 400, run: () => withAgent(({ id, token, mac }) =>
               sendBeat(id, token, mac, { agent_version: "x".repeat(11) })) },
@@ -1368,16 +1430,24 @@
               sendBeat(id, token, mac, { logged_in_user: "u".repeat(101) })) },
     { name: "Test-Agent: Domain-Benutzer (\"FHOOE\\\\p50232\")", expect: 200, run: () => withAgent(({ id, token, mac }) =>
               sendBeat(id, token, mac, { logged_in_user: "FHOOE\\p50232" })) },
-    ...["last_update", "pending_reboot", "logged_in_user"].map((field) => ({
+    ...["last_update", "pending_reboot", "logged_in_user", "pending_update", "cpu_usage", "ram_usage", "volume_storage"].map((field) => ({
       name: `Test-Agent: Heartbeat ohne ${field}`,
       expect: 422,
       run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { key: null, extra: signedHeaders(token, mac, "/agent/heartbeat"), body: beatBodyWithout(id, mac, field) })),
+              raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac), body: beatBodyWithout(id, mac, field) })),
     })),
     { name: "Test-Agent: last_update ohne Zeitzone", expect: 422, run: () => withAgent(({ id, token, mac }) =>
               sendBeat(id, token, mac, { last_update: "2026-12-03T14:12:00" })) },
     { name: "Test-Agent: last_update kein Datum (\"gestern\")", expect: 422, run: () => withAgent(({ id, token, mac }) =>
               sendBeat(id, token, mac, { last_update: "gestern" })) },
+    { name: "Test-Agent: cpu_usage als Text (\"12%\")", expect: 422, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, { cpu_usage: "12%" })) },
+    { name: "Test-Agent: volume_storage als Liste", expect: 422, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, { volume_storage: [71.4] })) },
+    { name: "Test-Agent: volume_storage mit Mountpoints (\"/\", \"/home\")", expect: 200, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, { volume_storage: { "/": 40.1, "/home": 63.0 } })) },
+    { name: "Test-Agent: volume_storage leer", expect: 200, run: () => withAgent(({ id, token, mac }) =>
+              sendBeat(id, token, mac, { volume_storage: {} })) },
     { name: "Test-Agent: pending_reboot als Text (\"ja\")", expect: 422, run: () => withAgent(({ id, token, mac }) =>
               sendBeat(id, token, mac, { pending_reboot: "ja" })) },
     { name: "Test-Agent: Heartbeat mit leerem logged_in_user", expect: 200, run: () => withAgent(({ id, token, mac }) =>
@@ -1419,16 +1489,16 @@
     // ---- Agent: Löschen ----
     { name: "Test-Agent: löschen", expect: 200, run: () => withAgent(({ id }) => deleteAgent(id), { monitor: false }) },
     {
-      name: "Test-Agent: löschen ohne API-Key",
+      name: "Test-Agent: löschen ohne Client-Signatur",
       expect: 401,
-      run: () => withAgent(({ id }) => raw("DELETE", `/agent/delete/${id}`, { key: null }), { monitor: false }),
+      run: () => withAgent(({ id }) => raw("DELETE", `/agent/delete/${id}`, { auth: null }), { monitor: false }),
     },
     {
-      name: "Test-Agent: löschen nur mit Agent-Signatur (ohne API-Key)",
+      name: "Test-Agent: löschen nur mit Agent-Signatur (ohne Client-Signatur)",
       expect: 401,
       run: () => withAgent(({ id, token, mac }) => {
         const path = `/agent/delete/${id}`;
-        return raw("DELETE", path, { key: null, extra: signedHeaders(token, mac, path) });
+        return raw("DELETE", path, { auth: null, extra: signedHeaders(token, mac, path, "DELETE") });
       }, { monitor: false }),
     },
     { name: "Unbekannten Agent löschen", expect: 404, run: () => deleteAgent(UNKNOWN_ID) },

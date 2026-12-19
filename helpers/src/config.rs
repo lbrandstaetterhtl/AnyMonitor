@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{env, fs};
 use std::net::Ipv4Addr;
 use rand;
+use sha2::{Digest, Sha256};
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Config {
@@ -10,7 +11,7 @@ pub struct Config {
     pub monitor_log_dir: PathBuf,
     pub address: Ipv4Addr,
     pub port: u16,
-    pub api_key: String,
+    pub api_key: [u8; 32],
     pub db_file: PathBuf,
     pub db_log_file: PathBuf,
     pub token_key_agents: Option<[u8; 32]>,
@@ -70,6 +71,13 @@ impl Config {
         serde_json::from_str(&content).map_err(|e| e.to_string())
     }
 
+    /// Hash a token:
+    /// 1. SHA-256 over the token string
+    /// 2. Return the 32-byte hash
+    pub fn hash_token(token: &str) -> [u8; 32] {
+        Sha256::digest(token.as_bytes()).into()
+    }
+
     /// Build default config:
     /// 1. runtime.log, monitors/, db.log, access.log next to the config file
     /// 2. anymonitor.db in the current working directory (no working dir -> panic)
@@ -89,7 +97,7 @@ impl Config {
             monitor_log_dir, 
             address: Ipv4Addr::new(127, 0, 0, 1), 
             port: 8000, 
-            api_key: String::from("abc"), 
+            api_key: Self::hash_token("abc"),
             db_file, 
             db_log_file, 
             token_key_agents: Some(token_key_agents), 

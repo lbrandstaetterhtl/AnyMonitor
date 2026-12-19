@@ -73,6 +73,12 @@ pub enum Errors {
 
     #[error("client with id '{id}' already exists")]
     ClientAlreadyExists { id: Uuid },
+    
+    #[error("Blocked unauthorized request to '{path}' from '{ip}' | invalid api key")]
+    InvalidApiKey {path: String, ip: IpAddr},
+    
+    #[error("Blocked unauthorized request to '{path}' from '{ip}' | no api key")]
+    NoApiKey {path: String, ip: IpAddr},
 }
 
 impl Errors {
@@ -103,6 +109,8 @@ impl Errors {
             Errors::ClientNotFound {..} => StatusCode::NOT_FOUND,
             Errors::ClientAlreadyExists {..} => StatusCode::CONFLICT,
             Errors::InvalidSignature {..} => StatusCode::UNAUTHORIZED,
+            Errors::NoApiKey {..} => StatusCode::UNAUTHORIZED,
+            Errors::InvalidApiKey {..} => StatusCode::UNAUTHORIZED,
         }
     }
 

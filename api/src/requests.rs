@@ -111,3 +111,10 @@ pub enum Request {
     Heartbeat(HeartBeatReq),
     Monitor(MonitorReq)
 }
+
+#[derive(Serialize, Deserialize)]
+pub struct ClientReq {
+    pub name: String,
+    pub version: String,
+    pub platform: String
+}

@@ -9,7 +9,6 @@ use crate::monitor::{MonitorInfo, MonitorStrat};
 use chrono::Local;
 use helpers::config::Config;
 use helpers::logger::{Logger, LoggerMode};
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -321,13 +320,6 @@ impl AppState {
             .clone())
     }
 
-    /// Hash a token:
-    /// 1. SHA-256 over the token string
-    /// 2. Return the 32-byte hash
-    pub fn hash_token(token: &str) -> [u8; 32] {
-        Sha256::digest(token.as_bytes()).into()
-    }
-
     /// Normalize a mac:
     /// 1. Keep only hex digits (removes ':', '-', spaces, ...)
     /// 2. Convert to lowercase ("AA:BB:CC:DD:EE:FF" -> "aabbccddeeff")
@@ -452,5 +444,24 @@ impl AppState {
             .ok_or(Errors::ClientNotFound {id})?
             .clone()
         )
+    }
+
+    pub async fn register_client(&self, name: String, version: String, platform: String, ip: Ipv4Addr) -> Result<Uuid, Errors> {
+        let id = Uuid::new_v4();
+        let client = Client {
+            name,
+            id,
+            ip,
+            version,
+            platform
+        };
+
+        self.db.insert_client(client.clone()).await.db_log_and_return(&self.logger)?;
+
+        self.clients.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?.push(client);
+
+        self.logger.runtime_log(&format!("registered client '{id}'", id=id), LoggerMode::Info);
+
+        Ok(id)
     }
 }
