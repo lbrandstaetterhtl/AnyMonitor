@@ -11,7 +11,7 @@
 
 #ifdef _WIN32
 #include "../../platform/windows/smbios_windows.h"
-#elif __linux__
+#elif defined(__linux__)
 #include "../../platform/linux/smbios_linux.h"
 
 #endif

@@ -57,6 +57,7 @@ SMBiosData* SMBIOS_get_tables(void)
     bios_data->major_version = (uint8_t)windows_tables->SMBIOSMajorVersion;
     bios_data->minor_version = (uint8_t)windows_tables->SMBIOSMinorVersion;
     bios_data->length = table_length;
+    bios_data->read_pos = 0;
 
     memcpy(
         bios_data->table_data,
