@@ -1,0 +1,306 @@
+{
+    "metadata": {
+        "title": "Hardware Inventory",
+        "source": "SMBIOS",
+        "schema_version": 1,
+        "detail_level": "full",
+        "smbios": {
+            "major_version": 3,
+            "minor_version": 10,
+            "parser_specification": "3.10",
+            "supported_types": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                7,
+                17,
+                43
+            ]
+        },
+        "value_definitions": {
+            "-1": "Unknown or invalid value. BIOS might not know what it is",
+            "-2": "Field not present in SMBIOS structure. Major/Minor Version might not have this field",
+            "-3": "Value exceeds supported integer range.",
+            "null": "String unavailable"
+        }
+    },
+    "bios": {
+        "default": {
+            "vendor": "Vendor",
+            "bios_version": "1.2",
+            "release_date": "01/01/2026",
+            "uefi_supported": 1
+        },
+        "detailed": {
+            "rom_size_bytes": 33554432,
+            "bios_major_release": 1,
+            "bios_minor_release": 2,
+            "ec_major_release": -1,
+            "ec_minor_release": -1,
+            "acpi_supported": 1,
+            "bios_upgradeable": 1,
+            "virtual_machine_indicated": 0
+        },
+        "full": {
+            "handle": 0,
+            "starting_address_segment": 0,
+            "characteristics": "0x8000000000000800",
+            "characteristics_extension_1": 1,
+            "characteristics_extension_2": 8,
+            "has_characteristics": 1
+        }
+    },
+    "system": {
+        "default": {
+            "manufacturer": "Maker",
+            "product_name": "Model",
+            "serial_number": "Serial",
+            "family": "Family"
+        },
+        "detailed": {
+            "version": "V1",
+            "sku_number": "SKU",
+            "uuid": "00112233-4455-6677-8899-aabbccddeeff"
+        },
+        "full": {
+            "handle": 256,
+            "wake_up_type": 6
+        }
+    },
+    "baseboards": [
+        {
+            "default": {
+                "manufacturer": "Board maker",
+                "product": "Board model",
+                "serial_number": null,
+                "board_type": 10
+            },
+            "detailed": {
+                "version": null,
+                "asset_tag": null,
+                "location_in_chassis": null,
+                "feature_flags": 0,
+                "chassis_handle": 768
+            },
+            "full": {
+                "handle": 512,
+                "contained_object_count": 2,
+                "contained_object_handles": [
+                    1024,
+                    1025
+                ]
+            }
+        }
+    ],
+    "chassis": [
+        {
+            "default": {
+                "manufacturer": "Case maker",
+                "chassis_type": "LAPTOP",
+                "serial_number": null,
+                "asset_tag": null
+            },
+            "detailed": {
+                "version": null,
+                "lock_present": 1,
+                "boot_up_state": 0,
+                "power_supply_state": 0,
+                "thermal_state": 0,
+                "security_status": 0,
+                "height_u": -1,
+                "power_cords": -1,
+                "sku_number": "Chassis SKU"
+            },
+            "full": {
+                "handle": 768,
+                "chassis_type_id": 9,
+                "oem_defined": 0,
+                "contained_element_count": 1,
+                "contained_element_record_length": 3,
+                "contained_elements": [
+                    {
+                        "type_select": 1,
+                        "type": 4,
+                        "minimum": 1,
+                        "maximum": 2,
+                        "raw_bytes": [
+                            132,
+                            1,
+                            2
+                        ]
+                    }
+                ],
+                "rack_type": 1,
+                "rack_height": 10
+            }
+        }
+    ],
+    "processors": [
+        {
+            "default": {
+                "installed_state": 1,
+                "manufacturer": "CPU maker",
+                "processor_version": "CPU model",
+                "socket_designation": "CPU0",
+                "core_count": 256,
+                "thread_count": 512,
+                "max_speed_mhz": 5000,
+                "current_speed_mhz": 4000
+            },
+            "detailed": {
+                "core_enabled": 256,
+                "thread_enabled": 384,
+                "external_clock_mhz": 100,
+                "voltage_mv": 1200,
+                "serial_number": null,
+                "asset_tag": null,
+                "part_number": null,
+                "socket_type": "Socket X",
+                "processor_type": 3,
+                "processor_family": 257,
+                "cpu_status": 1
+            },
+            "full": {
+                "handle": 1024,
+                "processor_id": "1234567890abcdef",
+                "voltage_raw": 140,
+                "status_raw": 65,
+                "processor_upgrade": 255,
+                "l1_cache_handle": 1792,
+                "l2_cache_handle": -1,
+                "l3_cache_handle": -1,
+                "processor_characteristics": 0
+            }
+        },
+        {
+            "default": {
+                "installed_state": 0,
+                "manufacturer": null,
+                "processor_version": null,
+                "socket_designation": "CPU1",
+                "core_count": -2,
+                "thread_count": -2,
+                "max_speed_mhz": -1,
+                "current_speed_mhz": -1
+            },
+            "detailed": {
+                "core_enabled": -2,
+                "thread_enabled": -2,
+                "external_clock_mhz": -1,
+                "voltage_mv": -1,
+                "serial_number": null,
+                "asset_tag": null,
+                "part_number": null,
+                "socket_type": null,
+                "processor_type": 0,
+                "processor_family": -1,
+                "cpu_status": -1
+            },
+            "full": {
+                "handle": 1025,
+                "processor_id": "0000000000000000",
+                "voltage_raw": 0,
+                "status_raw": 0,
+                "processor_upgrade": 0,
+                "l1_cache_handle": -2,
+                "l2_cache_handle": -2,
+                "l3_cache_handle": -2,
+                "processor_characteristics": -2
+            }
+        }
+    ],
+    "caches": [
+        {
+            "default": {
+                "socket_designation": "L3",
+                "level": 3,
+                "installed_size_bytes": 4294967296,
+                "system_cache_type": 5
+            },
+            "detailed": {
+                "maximum_size_bytes": 4294967296,
+                "cache_speed_ns": -1,
+                "error_correction_type": 0,
+                "associativity": 0
+            },
+            "full": {
+                "handle": 1792,
+                "cache_configuration": 2,
+                "supported_sram_type": 0,
+                "current_sram_type": 0
+            }
+        }
+    ],
+    "tpm_devices": [
+        {
+            "default": {
+                "vendor_id": "IFX",
+                "major_spec_version": 2,
+                "minor_spec_version": 0,
+                "description": "TPM"
+            },
+            "detailed": {
+                "firmware_version_1": 4294967295,
+                "firmware_version_2": 2147483648,
+                "configurable_via_firmware_update": 1,
+                "configurable_via_platform_software": 0,
+                "configurable_via_oem": 0
+            },
+            "full": {
+                "handle": 17152,
+                "characteristics": "0x8000000000000008",
+                "oem_defined": 0
+            }
+        }
+    ],
+    "memory_devices": [
+        {
+            "default": {
+                "installed_state": 1,
+                "capacity_bytes": 34359738368,
+                "speed_mt": 5600,
+                "configured_speed_mt": 5600,
+                "memory_type": "DDR5",
+                "device_locator": "DIMM A"
+            },
+            "detailed": {
+                "manufacturer": null,
+                "serial_number": null,
+                "asset_tag": null,
+                "part_number": null,
+                "bank_locator": null,
+                "firmware_version": null,
+                "form_factor": null,
+                "ranks": -1,
+                "total_width_bits": 0,
+                "data_width_bits": 0,
+                "minimum_voltage_mv": -1,
+                "maximum_voltage_mv": -1,
+                "configured_voltage_mv": -1
+            },
+            "full": {
+                "handle": 4352,
+                "physical_memory_array_handle": 0,
+                "memory_error_information_handle": 0,
+                "device_set": 0,
+                "type_detail": 0,
+                "memory_technology": null,
+                "memory_operating_mode_capability": 0,
+                "non_volatile_size_bytes": 0,
+                "volatile_size_bytes": 0,
+                "cache_size_bytes": 0,
+                "logical_size_bytes": 0,
+                "module_manufacturer_id": -1,
+                "module_product_id": -1,
+                "memory_subsystem_controller_manufacturer_id": -1,
+                "memory_subsystem_controller_product_id": -1,
+                "pmic0_manufacturer_id": -1,
+                "pmic0_revision_number": 0,
+                "rcd_manufacturer_id": -1,
+                "rcd_revision_number": 0
+            }
+        }
+    ]
+}

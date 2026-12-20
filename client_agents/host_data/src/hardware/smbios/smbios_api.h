@@ -19,6 +19,7 @@ typedef enum
     SMBIOS_API_PARSED_DATA_CREATION_ERROR,
     SMBIOS_API_GET_TABLE_ERROR,
     SMBIOS_API_INVALID_TABLE_HEADER,
+    SMBIOS_API_INVALID_TABLE,
     SMBIOS_API_INVALID_STRING_END,
     SMBIOS_API_STRING_AREA_ERROR,
     SMBIOS_API_UNEXPECTED_BUFFER_END,
@@ -33,10 +34,32 @@ struct _SMBiosParsedData
     size_t ram_count;
     RAMInfo* ram_infos;
 
+//Only 1 must exist
+    BIOSInfo* bios_info;
+
 //Used to keep alive all strings, gets destroyed with this struct
     SMBiosData* raw_data;
 
     SMBiosDataDetailLevel detail_level;
+
+    // Only 1 must exist, allocated and freed like bios_info.
+    SystemInfo* system_info;
+
+    size_t baseboard_count;
+    BaseboardInfo* baseboard_infos;
+
+    size_t chassis_count;
+    ChassisInfo* chassis_infos;
+
+    size_t cpu_count;
+    CPUInfo* cpu_infos;
+
+    size_t cache_count;
+    CacheInfo* cache_infos;
+
+    size_t tpm_count;
+    TPMInfo* tpm_infos;
+
 };
 
 typedef struct _SMBiosParsedData SMBiosParsedData;

@@ -7,12 +7,50 @@
 #include "smbios_api.h"
 
 //Functions for all the types mapping functions and enum
-RAMInfo SMBIOS_get_ram_info(
-    SMBiosData* bios_data,
-    SMBIOS_Struct_MemoryDeviceRaw* ram_info_raw,
-    SMBiosStringArea* string_area,
-    SMBiosDataDetailLevel detail_level
-);
+//Makro for laziness. Every type uses the same concept to generate the parent Info Struct 
+#define SMBIOS_DEFINE_GET_INFO(FUNCTION_NAME, INFO_TYPE, RAW_TYPE, TYPE_ID) \
+INFO_TYPE FUNCTION_NAME(                                                 \
+    SMBiosData* bios_data,                                               \
+    RAW_TYPE* raw_info,                                                  \
+    SMBiosStringArea* string_area,                                       \
+    SMBiosDataDetailLevel detail_level                                  \
+)                                                                        \
+{                                                                        \
+    INFO_TYPE info = {                                                   \
+        .basic = SMBIOS_PARSE_TYPE_##TYPE_ID##_DEFAULT(                   \
+            bios_data, raw_info, string_area                            \
+        ),                                                               \
+    };                                                                   \
+                                                                         \
+    if (detail_level >= SMBIOS_DATA_DETAIL_DETAILED)                      \
+    {                                                                    \
+        info.has_detailed_info = 1;                                      \
+        info.detailed = SMBIOS_PARSE_TYPE_##TYPE_ID##_DETAILED(            \
+            bios_data, raw_info, string_area                            \
+        );                                                               \
+    }                                                                    \
+                                                                         \
+    if (detail_level >= SMBIOS_DATA_DETAIL_FULL)                          \
+    {                                                                    \
+        info.has_full_info = 1;                                          \
+        info.full = SMBIOS_PARSE_TYPE_##TYPE_ID##_FULL(                   \
+            bios_data, raw_info, string_area                            \
+        );                                                               \
+    }                                                                    \
+                                                                         \
+    return info;                                                         \
+}
+
+
+BIOSInfo SMBIOS_get_bios_info(SMBiosData* bios_data, SMBIOS_Struct_BIOSRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+SystemInfo SMBIOS_get_system_info(SMBiosData* bios_data, SMBIOS_Struct_SystemRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+BaseboardInfo SMBIOS_get_baseboard_info(SMBiosData* bios_data, SMBIOS_Struct_BaseboardRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+ChassisInfo SMBIOS_get_chassis_info(SMBiosData* bios_data, SMBIOS_Struct_ChassisRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+CPUInfo SMBIOS_get_cpu_info(SMBiosData* bios_data, SMBIOS_Struct_ProcessorRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+CacheInfo SMBIOS_get_cache_info(SMBiosData* bios_data, SMBIOS_Struct_CacheRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+RAMInfo SMBIOS_get_ram_info(SMBiosData* bios_data, SMBIOS_Struct_MemoryDeviceRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+TPMInfo SMBIOS_get_tpm_info(SMBiosData* bios_data, SMBIOS_Struct_TPMRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+
 
 //All values of the SMBiosHeader Type field mapping of the SMBIOS 3.10 standard
 typedef enum

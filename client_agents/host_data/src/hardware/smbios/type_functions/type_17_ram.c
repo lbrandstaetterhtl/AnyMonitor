@@ -1,10 +1,11 @@
 #include "../type_structs/type_17_ram_struct.h"
-#include "../../../shared/makros.h"
 
 #include "../smbios_string.h"
-#include "../../../shared/read.h"
-
 #include "../smbios_types.h"
+
+
+#include "../../../shared/makros.h"
+#include "../../../shared/read.h"
 
 //Every RAM default information, the most basic informations you can get
 
@@ -540,28 +541,4 @@ RAMInfoFull SMBIOS_PARSE_TYPE_17_FULL(
 
 
 
-RAMInfo SMBIOS_get_ram_info(
-    SMBiosData* bios_data,
-    SMBIOS_Struct_MemoryDeviceRaw* ram_info_raw,
-    SMBiosStringArea* string_area,
-    SMBiosDataDetailLevel detail_level
-)
-{
-    RAMInfo ram_info = {
-        .basic = SMBIOS_PARSE_TYPE_17_DEFAULT(bios_data, ram_info_raw, string_area),
-        
-    };
-    if (detail_level >= SMBIOS_DATA_DETAIL_DETAILED)
-    {
-        ram_info.has_detailed_info = 1;
-        ram_info.detailed = SMBIOS_PARSE_TYPE_17_DETAILED(bios_data, ram_info_raw, string_area);
-    }
-   
-    if (detail_level >= SMBIOS_DATA_DETAIL_FULL)
-    {
-        ram_info.has_full_info = 1;
-        ram_info.full = SMBIOS_PARSE_TYPE_17_FULL(bios_data, ram_info_raw, string_area);
-    }
-
-    return ram_info;
-}
+SMBIOS_DEFINE_GET_INFO(SMBIOS_get_ram_info, RAMInfo, SMBIOS_Struct_MemoryDeviceRaw, 17)

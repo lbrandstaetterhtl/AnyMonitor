@@ -70,7 +70,14 @@ static void SMBIOS_JSON_add_metadata(
                 json_writer,
                 "supported_types",
 
+                JSON_ADD_INT(json_writer, 0);
+                JSON_ADD_INT(json_writer, 1);
+                JSON_ADD_INT(json_writer, 2);
+                JSON_ADD_INT(json_writer, 3);
+                JSON_ADD_INT(json_writer, 4);
+                JSON_ADD_INT(json_writer, 7);
                 JSON_ADD_INT(json_writer, 17);
+                JSON_ADD_INT(json_writer, 43);
             );
         );
 
@@ -98,8 +105,24 @@ static void SMBIOS_JSON_add_metadata(
 
 SMBiosApiResult SMBIOS_JSON_convert_and_add_parsed_data_to_json(JSONWriter* json_writer, const SMBiosParsedData* parsed_data)
 {
-    if (parsed_data == NULL)
+    if (json_writer == NULL || parsed_data == NULL)
         return SMBIOS_API_INVALID_ARGUMENT;
+
+    if ((parsed_data->ram_count > 0 && parsed_data->ram_infos == NULL) ||
+        (parsed_data->baseboard_count > 0 && parsed_data->baseboard_infos == NULL) ||
+        (parsed_data->chassis_count > 0 && parsed_data->chassis_infos == NULL) ||
+        (parsed_data->cpu_count > 0 && parsed_data->cpu_infos == NULL) ||
+        (parsed_data->cache_count > 0 && parsed_data->cache_infos == NULL) ||
+        (parsed_data->tpm_count > 0 && parsed_data->tpm_infos == NULL))
+        return SMBIOS_API_INVALID_ARGUMENT;
+
+    SMBIOS_JSON_add_BIOSInfo(json_writer, parsed_data->bios_info);
+    SMBIOS_JSON_add_SystemInfo(json_writer, parsed_data->system_info);
+    SMBIOS_JSON_add_BaseboardInfo(json_writer, parsed_data->baseboard_infos, parsed_data->baseboard_count);
+    SMBIOS_JSON_add_ChassisInfo(json_writer, parsed_data->chassis_infos, parsed_data->chassis_count);
+    SMBIOS_JSON_add_CPUInfo(json_writer, parsed_data->cpu_infos, parsed_data->cpu_count);
+    SMBIOS_JSON_add_CacheInfo(json_writer, parsed_data->cache_infos, parsed_data->cache_count);
+    SMBIOS_JSON_add_TPMInfo(json_writer, parsed_data->tpm_infos, parsed_data->tpm_count);
 
     SMBIOS_JSON_add_RAMInfo(
         json_writer,
@@ -161,5 +184,3 @@ SMBiosApiResult SMBIOS_JSON_get_parsed_data_and_convert_export_to_json(const cha
     return result;
 
 }
-
-

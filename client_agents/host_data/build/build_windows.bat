@@ -76,9 +76,23 @@ cl /nologo /TC /std:c11 /O2 /W4 /MT /LD ^
     "%ROOT%\src\hardware\smbios\smbios_api.c" ^
     "%ROOT%\src\hardware\smbios\smbios_string.c" ^
     "%ROOT%\src\hardware\smbios\type_functions\type_17_ram.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_00_bios.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_01_system.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_02_baseboard.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_03_chassis.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_04_cpu.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_07_cache.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_43_tpm.c" ^
     "%ROOT%\src\output\json\json.c" ^
     "%ROOT%\src\output\json\smbios\smbios_json_api.c" ^
     "%ROOT%\src\output\json\smbios\smbios_type_17_ram_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_00_bios_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_01_system_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_02_baseboard_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_03_chassis_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_04_cpu_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_07_cache_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_43_tpm_json.c" ^
     "%ROOT%\src\shared\read.c" ^
     "%ROOT%\src\platform\windows\smbios_windows.c" ^
     /Fe:host_data.dll /link /DEF:host_data.def /IMPLIB:host_data.lib kernel32.lib
@@ -97,9 +111,23 @@ if errorlevel 1 exit /b 1
     "%ROOT%\src\hardware\smbios\smbios_api.c" ^
     "%ROOT%\src\hardware\smbios\smbios_string.c" ^
     "%ROOT%\src\hardware\smbios\type_functions\type_17_ram.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_00_bios.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_01_system.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_02_baseboard.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_03_chassis.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_04_cpu.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_07_cache.c" ^
+    "%ROOT%\src\hardware\smbios\type_functions\type_43_tpm.c" ^
     "%ROOT%\src\output\json\json.c" ^
     "%ROOT%\src\output\json\smbios\smbios_json_api.c" ^
     "%ROOT%\src\output\json\smbios\smbios_type_17_ram_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_00_bios_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_01_system_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_02_baseboard_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_03_chassis_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_04_cpu_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_07_cache_json.c" ^
+    "%ROOT%\src\output\json\smbios\smbios_type_43_tpm_json.c" ^
     "%ROOT%\src\shared\read.c" ^
     "%ROOT%\src\platform\windows\smbios_windows.c" ^
     host_data.def -o host_data.dll -Wl,--out-implib,libhost_data.dll.a -lkernel32
