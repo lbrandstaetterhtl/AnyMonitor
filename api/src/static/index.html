@@ -5,24 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AnyMonitor</title>
   <style>
-    :root {
-      color-scheme: light dark;
-      font: 13px/1.45 system-ui, sans-serif;
-      --line: #8883;
-      --card: #8881;
-      --blue: #2f6fde;
-      --green: #1f8a4c;
-      --red: #d0453c;
-      --amber: #b07d10;
-    }
+    :root { color-scheme: light dark; font: 13px/1.45 system-ui, sans-serif;
+      --line:#8883; --card:#8881; --blue:#2f6fde; --green:#1f8a4c; --red:#d0453c; --amber:#b07d10; }
     * { box-sizing: border-box; }
-    [hidden] { display: none !important; } /* sonst überschreiben display:flex/grid das hidden-Attribut */
-    body { max-width: 1280px; margin: 0 auto; padding: 12px 16px 32px; }
-    h2 { font-size: 13px; font-weight: 600; margin: 0; }
+    [hidden] { display: none !important; }
+    body { max-width: 1440px; margin: 0 auto; padding: 12px 16px 32px; }
+    h2 { font: 600 13px/1 system-ui, sans-serif; margin: 0; }
     input, select { font: inherit; padding: 3px 6px; border: 1px solid #8886; border-radius: 5px; background: Canvas; color: CanvasText; }
     code, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 
-    /* Knöpfe: blau = Hauptaktion, .secondary = neutral, .danger = Stoppen */
     button { font: inherit; padding: 3px 10px; border-radius: 5px; border: 1px solid var(--blue); background: var(--blue); color: #fff; cursor: pointer; }
     button:hover { filter: brightness(0.9); }
     button.secondary { background: transparent; color: CanvasText; border-color: #8887; }
@@ -34,25 +25,23 @@
     button.ghost:hover { color: CanvasText; filter: none; }
     button:disabled, button:disabled:hover { cursor: default; background: transparent; color: GrayText; border: 1px dashed #8889; }
 
-    /* Kopfzeile */
     .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
     .brand { font-size: 17px; font-weight: 700; }
     .spacer { flex: 1; }
     .chk { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    .conn { display: inline-flex; align-items: center; gap: 4px; }
     #msg { color: var(--red); min-height: 1.2em; margin: 6px 0; }
 
-    /* Kennzahlen */
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
-    .stat { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .stat { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-width: 0; }
     .stat .label { font-size: 11px; color: GrayText; text-transform: uppercase; letter-spacing: .04em; }
-    .stat .value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-    .stat .sub { font-size: 11px; }
+    .stat .value { font: 600 20px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stat .sub { font-size: 11px; color: GrayText; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .stat.wide { grid-column: span 2; }
 
-    /* Layout: links Monitore + Details, rechts Agent + Server-Antworten */
     .grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; align-items: start; }
     .col { display: grid; gap: 12px; min-width: 0; }
-    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .stat.wide { grid-column: auto; } }
+    @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } .stat.wide { grid-column: auto; } }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
     .card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
     form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -60,8 +49,9 @@
     .stack { display: grid; gap: 6px; }
     .stack input { width: 100%; }
     .hint { font-size: 11px; color: GrayText; margin: 6px 0; }
+    #clientPanel form { margin: 0; }
+    #clientPanel .hint { flex-basis: 100%; margin: 2px 0 0; }
 
-    /* Tabellen */
     .scroll { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
     th, td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
@@ -75,14 +65,27 @@
 
     .ok { color: var(--green); font-weight: 600; }
     .bad { color: var(--red); font-weight: 600; }
-    .paused { color: var(--amber); font-weight: 600; }
+    .warn, .paused { color: var(--amber); font-weight: 600; }
     .muted { color: GrayText; }
     .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: GrayText; }
     .dot.ok { background: var(--green); }
     .dot.bad { background: var(--red); }
     .dot.paused { background: var(--amber); }
 
-    /* Details-Tabs */
+    .spark { display: inline-flex; gap: 1px; height: 14px; vertical-align: middle; }
+    .spark i { width: 3px; border-radius: 1px; background: #8884; }
+    .spark i.ok { background: var(--green); }
+    .spark i.bad { background: var(--red); }
+
+    .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: 12px; }
+    .kv dt { color: GrayText; }
+    .kv dd { margin: 0; overflow-wrap: anywhere; }
+
+    .detail-top { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr); gap: 12px; margin-bottom: 10px; }
+    @media (max-width: 800px) { .detail-top { grid-template-columns: 1fr; } }
+    .chart { border: 1px solid var(--line); border-radius: 6px; background: Canvas; padding: 6px; position: relative; display: flex; flex-direction: column; }
+    .chart svg { display: block; width: 100%; flex: 1; min-height: 120px; }
+    .chart .axis { position: absolute; left: 8px; font-size: 10px; color: GrayText; }
     .tabs { display: inline-flex; border: 1px solid #8886; border-radius: 6px; overflow: hidden; }
     .tab { border: 0; border-radius: 0; background: transparent; color: CanvasText; padding: 2px 10px; }
     .tab:hover { background: #8882; filter: none; }
@@ -91,18 +94,15 @@
 
     pre { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; background: Canvas; }
     #agentJson { margin: 6px 0; max-height: 200px; overflow: auto; }
-    #clientPanel form { margin: 0; }
-    #clientPanel .hint { flex-basis: 100%; margin: 2px 0 0; }
-    #log { max-height: 340px; overflow: auto; margin-top: 6px; }
+    #log, #raw { max-height: 360px; overflow: auto; margin-top: 6px; }
+    #historyPane { max-height: 360px; overflow: auto; }
 
-    /* Server-Antworten */
-    #responses { max-height: 300px; overflow: auto; font-size: 11px; }
+    #responses { max-height: 320px; overflow: auto; font-size: 11px; }
     #responses details { border-bottom: 1px solid var(--line); padding: 3px 0; }
     #responses summary { cursor: pointer; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #responses summary span { margin-right: 8px; }
     #responses pre { margin: 4px 0; }
 
-    /* Tests (zuklappbar) */
     details.card > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     details.card > summary::-webkit-details-marker { display: none; }
     details.card > summary h2::before { content: "▸ "; color: GrayText; }
@@ -114,12 +114,14 @@
 
 <header class="top">
   <span class="brand">AnyMonitor</span>
-  <span id="lastRefresh" class="muted">nicht geladen</span>
+  <span class="conn"><span id="connDot" class="dot"></span><span id="connText" class="muted">nicht verbunden</span></span>
+  <span id="lastRefresh" class="muted"></span>
   <span class="spacer"></span>
   <label class="chk"><input id="autoRefresh" type="checkbox"> Auto (10 s)</label>
   <button id="btnRefresh">Aktualisieren</button>
   <button id="btnClient" class="secondary">Client</button>
 </header>
+
 <div id="clientPanel" class="card" hidden style="margin-top: 8px">
   <form id="clientForm">
     <b>Client-Zugang</b>
@@ -137,7 +139,7 @@
     <input id="regPlatform" placeholder="Plattform" value="web" style="width: 100px">
     <input id="regVersion" placeholder="Version" value="1.0" style="width: 70px">
     <button>Registrieren</button>
-    <span class="hint"><code>POST /client/register</code> mit <code>x-api-key</code>. ID und Token werden oben eingetragen und gespeichert. Pro IP nur ein Client möglich (ip ist UNIQUE).</span>
+    <span class="hint"><code>POST /client/register</code> mit <code>x-api-key</code>. Pro IP nur ein Client.</span>
   </form>
 </div>
 <p id="msg"></p>
@@ -149,14 +151,16 @@
     <div class="sub">
       <span class="ok"><span id="stUp">0</span> online</span> ·
       <span class="bad"><span id="stDown">0</span> offline</span> ·
-      <span class="paused"><span id="stPaused">0</span> pausiert</span>
+      <span class="paused"><span id="stPaused">0</span> pausiert</span> ·
+      <span><span id="stWaiting">0</span> ohne Ergebnis</span>
     </div>
   </div>
-  <div class="stat"><div class="label">Agents</div><div class="value" id="stAgents">–</div></div>
-  <div class="stat"><div class="label">Loops</div><div class="value" id="stLoops">–</div></div>
-  <div class="stat"><div class="label">Uptime</div><div class="value" id="stUptime">–</div></div>
-  <div class="stat"><div class="label">RAM</div><div class="value" id="stRam">–</div></div>
-  <div class="stat"><div class="label">CPU</div><div class="value" id="stCpu">–</div></div>
+  <div class="stat"><div class="label">Verfügbarkeit</div><div class="value" id="stAvail">–</div><div class="sub" id="stAvailSub">über alle Verläufe</div></div>
+  <div class="stat"><div class="label">Agents</div><div class="value" id="stAgents">–</div><div class="sub" id="stAgentsSub">–</div></div>
+  <div class="stat"><div class="label">Loops</div><div class="value" id="stLoops">–</div><div class="sub" id="stLoopsSub">–</div></div>
+  <div class="stat"><div class="label">Uptime</div><div class="value" id="stUptime">–</div><div class="sub" id="stProc">–</div></div>
+  <div class="stat"><div class="label">RAM</div><div class="value" id="stRam">–</div><div class="sub">Serverprozess</div></div>
+  <div class="stat"><div class="label">CPU</div><div class="value" id="stCpu">–</div><div class="sub">Serverprozess, alle Kerne</div></div>
 </div>
 
 <div class="grid">
@@ -164,8 +168,14 @@
     <section class="card">
       <div class="card-head">
         <h2>Monitore</h2>
-        <span class="muted">· Zeile anklicken für Verlauf und Log</span>
+        <span class="muted">· Zeile anklicken für Details · Balken = letzte 30 Ergebnisse, neuestes rechts</span>
         <span class="spacer"></span>
+        <select id="filter" title="Filter">
+          <option value="all">alle</option>
+          <option value="up">online</option>
+          <option value="down">offline</option>
+          <option value="paused">pausiert</option>
+        </select>
         <button id="btnNew" class="secondary small">+ Neuer Monitor</button>
       </div>
       <form id="startForm" hidden>
@@ -187,10 +197,12 @@
       </form>
       <div class="scroll">
         <table>
-          <thead>
-          <tr><th>Zustand</th><th>Ziel</th><th>Strategie</th><th class="r">Intervall</th><th class="r">Ergebn.</th><th>Von</th><th></th></tr>
-          </thead>
-          <tbody id="monitors"><tr><td colspan="7" class="muted">Client-Daten eintragen (Knopf „Client“) und aktualisieren.</td></tr></tbody>
+          <thead><tr>
+            <th>Zustand</th><th>Ziel</th><th>Strategie</th><th>Letzter Wert</th>
+            <th class="r">Verfügb.</th><th>Verlauf</th><th>Letzte Prüfung</th>
+            <th class="r">Intervall</th><th></th>
+          </tr></thead>
+          <tbody id="monitors"><tr><td colspan="9" class="muted">Client-Daten eintragen (Knopf „Client") und aktualisieren.</td></tr></tbody>
         </table>
       </div>
     </section>
@@ -200,17 +212,21 @@
         <h2 id="detailTitle"></h2>
         <span id="detailSub" class="muted mono"></span>
         <span class="spacer"></span>
+        <button id="btnCloseDetail" class="ghost" title="Schließen">✕</button>
+      </div>
+      <div class="detail-top">
+        <dl class="kv" id="detailStats"></dl>
+        <div class="chart" id="detailChart"></div>
+      </div>
+      <div class="card-head">
         <div class="tabs">
           <button class="tab active" data-tab="history">Verlauf</button>
           <button class="tab" data-tab="log">Log</button>
+          <button class="tab" data-tab="raw">Rohdaten</button>
         </div>
-        <button id="btnCloseDetail" class="ghost" title="Schließen">✕</button>
       </div>
       <div id="historyPane" class="scroll">
-        <table>
-          <thead id="historyHead"></thead>
-          <tbody id="history"></tbody>
-        </table>
+        <table><thead id="historyHead"></thead><tbody id="history"></tbody></table>
       </div>
       <div id="logPane" hidden>
         <form>
@@ -219,10 +235,39 @@
         </form>
         <pre id="log"></pre>
       </div>
+      <div id="rawPane" hidden><pre id="raw"></pre></div>
     </section>
   </div>
 
   <div class="col">
+    <section class="card">
+      <div class="card-head"><h2>Dieser Client</h2><span class="spacer"></span><span id="clientState" class="muted"></span></div>
+      <dl class="kv" id="clientInfo"><dt>–</dt><dd>nicht geladen</dd></dl>
+      <form id="clientUpdateForm" class="stack" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line)">
+        <div class="card-head" style="margin: 0">
+          <b>Client verwalten</b>
+          <span class="spacer"></span>
+          <button type="button" id="btnUpdOwn" class="ghost" title="Eigene ID eintragen">eigener</button>
+        </div>
+        <div style="display: flex; gap: 6px">
+          <input id="updId" placeholder="Client-ID (UUID)" class="mono" style="flex: 1; min-width: 0" required>
+          <button type="button" id="btnUpdLoad" class="secondary small">Laden</button>
+        </div>
+        <input id="updName" placeholder="Name (max. 50)" maxlength="50" required>
+        <input id="updPlatform" placeholder="Plattform (max. 12)" maxlength="12" required>
+        <input id="updVersion" placeholder="Version (max. 10)" maxlength="10" required>
+        <div style="display: flex; gap: 6px">
+          <button style="flex: 1">Speichern</button>
+          <button type="button" id="btnClientDelete" class="danger">Löschen</button>
+        </div>
+        <span class="hint">
+          Eigener Client: Signatur. Fremder Client: API-Key, ohne <code>x-client-id</code>.
+          Nach dem Löschen des eigenen Clients sind die gespeicherten Zugangsdaten ungültig.
+        </span>
+        <span id="updResult" class="muted"></span>
+      </form>
+    </section>
+
     <section class="card">
       <div class="card-head"><h2>Agent registrieren</h2><span class="muted">· Test ohne Agent-Programm</span></div>
       <form id="agentForm" class="stack">
@@ -232,10 +277,7 @@
         <button>Registrieren</button>
       </form>
       <div id="agentResult" hidden>
-        <p class="hint">
-          Token wird nicht gespeichert, sondern aus der ID abgeleitet. Ablauf: Heartbeat-Monitor starten →
-          signierte Heartbeats. Pausiert = 406.
-        </p>
+        <p class="hint">Heartbeat-Monitor starten → signierte Heartbeats. Pausiert = 406.</p>
         <pre id="agentJson"></pre>
         <form id="agentMonitorForm">
           <label>alle <input id="agentInterval" type="number" min="5" max="3600" value="10" style="width: 56px"> s</label>
@@ -253,6 +295,7 @@
       <div class="card-head">
         <h2>Server-Antworten</h2><span class="muted">· neueste oben</span>
         <span class="spacer"></span>
+        <label class="chk muted"><input id="logPolling" type="checkbox"> auch Aktualisierung</label>
         <button id="btnClearResponses" class="ghost">Leeren</button>
       </div>
       <div id="responses"></div>
@@ -260,32 +303,45 @@
   </div>
 </div>
 
+<section class="card" style="margin-top: 12px">
+  <div class="card-head">
+    <h2>Agents</h2>
+    <span class="muted">· aus den Heartbeat-Monitoren</span>
+  </div>
+  <div class="scroll">
+    <table>
+      <thead><tr>
+        <th>Zustand</th><th>MAC / ID</th><th>Benutzer</th><th>Version</th><th class="r">Uptime</th>
+        <th>Letztes Update</th><th>Neustart</th><th>Letzter Heartbeat</th><th class="r">Verfügb.</th>
+      </tr></thead>
+      <tbody id="agentsOverview"><tr><td colspan="9" class="muted">–</td></tr></tbody>
+    </table>
+  </div>
+</section>
+
 <details class="card" id="testsCard" style="margin-top: 12px">
-  <summary>
-    <h2>API-Tests</h2>
-    <span id="testSummary"></span>
-  </summary>
+  <summary><h2>API-Tests</h2><span id="testSummary"></span></summary>
   <div class="card-head" style="margin-top: 8px">
     <button id="btnRunAll">Alle ausführen</button>
     <label class="chk"><input id="testOnlyBad" type="checkbox"> nur fehlgeschlagene</label>
-    <span class="muted">„Erwartet“ = Verhalten einer sauberen API. Testmonitore und Test-Agents werden danach wieder entfernt. Braucht eingetragene Client-Daten.</span>
+    <span class="muted">Testmonitore und Test-Agents werden danach wieder entfernt. Braucht eingetragene Client-Daten.</span>
   </div>
   <div id="testsTable">
     <table>
-      <thead>
-      <tr><th>Szenario</th><th class="r">Erwartet</th><th class="r">Erhalten</th><th>Antwort</th><th></th></tr>
-      </thead>
+      <thead><tr><th>Szenario</th><th class="r">Erwartet</th><th class="r">Erhalten</th><th>Antwort</th><th></th></tr></thead>
       <tbody id="tests"></tbody>
     </table>
   </div>
 </details>
 
 <script>
+  "use strict";
   const $ = (id) => document.getElementById(id);
+  const parseJson = (t) => { try { return JSON.parse(t); } catch { return null; } };
+  const sleep = (t) => new Promise((r) => setTimeout(r, t));
+  const nowTs = () => String(Math.floor(Date.now() / 1000));
 
-  // ---------- API ----------
-
-  // Client-Zugangsdaten: { id, name, platform, token } (token = abgeleiteter Client-Key K als Hex)
+  // ---------- Client-Zugangsdaten ----------
   const CLIENT_FIELDS = { id: "clientId", name: "clientName", platform: "clientPlatform", token: "clientToken" };
   const client = () => Object.fromEntries(Object.entries(CLIENT_FIELDS).map(([k, el]) => [k, $(el).value.trim()]));
   const hasClient = () => Object.values(client()).every(Boolean);
@@ -303,12 +359,8 @@
     run(refresh);
   };
 
-  // Client registrieren: POST /client/register mit x-api-key, {name, version, platform} → {id, client_token}
   const clientRegBody = (overrides = {}) => ({
-    name: $("regName").value.trim(),
-    platform: $("regPlatform").value.trim(),
-    version: $("regVersion").value.trim(),
-    ...overrides,
+    name: $("regName").value.trim(), platform: $("regPlatform").value.trim(), version: $("regVersion").value.trim(), ...overrides,
   });
   const registerClient = (apiKey, body) => {
     const headers = { "Content-Type": "application/json" };
@@ -335,38 +387,27 @@
     });
   };
 
-  // Signatur-Header eines Clients. Optionen zum absichtlichen Verfälschen in den Tests:
-  // ts = eigener Zeitstempel, signPath / signMethod = anderer Pfad / andere Methode in der Signatur,
-  // hmac = fester Wert, noId = ohne x-client-id
+  // ---------- API ----------
   function clientHeaders(c, method, path, { ts = nowTs(), signPath = path, signMethod = method, hmac, noId = false } = {}) {
-    const headers = {
-      "x-timestamp": ts,
-      "x-hmac": hmac ?? signClient(c.token, c.name, c.platform, ts, signPath.split("?")[0], signMethod),
-    };
+    const headers = { "x-timestamp": ts, "x-hmac": hmac ?? signClient(c.token, c.name, c.platform, ts, signPath.split("?")[0], signMethod) };
     if (!noId) headers["x-client-id"] = c.id;
     return headers;
   }
 
-  // Alle Requests laufen hier durch, damit jede Antwort im Bereich "Server-Antworten" landet.
-  async function send(method, path, { headers = {}, body } = {}) {
+  async function send(method, path, { headers = {}, body, quiet = false } = {}) {
     const t0 = performance.now();
-    const elapsed = () => Math.round(performance.now() - t0);
-
     try {
       const res = await fetch(path, { method, headers, body });
       const text = await res.text();
-      logResponse({ method, path, status: res.status, text, ms: elapsed() });
+      if (!quiet || !res.ok) logResponse({ method, path, status: res.status, text, ms: Math.round(performance.now() - t0) });
       return { res, text };
     } catch (e) {
-      logResponse({ method, path, status: 0, text: "Keine Antwort: " + e.message, ms: elapsed() });
+      logResponse({ method, path, status: 0, text: "Keine Antwort: " + e.message, ms: Math.round(performance.now() - t0) });
       throw e;
     }
   }
 
-  // Fehlertext aus der Antwort: Server schickt {"error": "..."}, Axum-Extractors Klartext
-  function errorText(text) {
-    return parseJson(text)?.error ?? text;
-  }
+  const errorText = (text) => parseJson(text)?.error ?? text;
 
   function toError(res, text) {
     const reason = errorText(text);
@@ -375,16 +416,14 @@
     return err;
   }
 
-  async function api(method, path, body) {
+  async function api(method, path, body, { quiet = false } = {}) {
     const headers = clientHeaders(client(), method, path);
     if (body) headers["Content-Type"] = "application/json";
-
-    const { res, text } = await send(method, path, { headers, body: body && JSON.stringify(body) });
+    const { res, text } = await send(method, path, { headers, body: body && JSON.stringify(body), quiet });
     if (!res.ok) throw toError(res, text);
     return text ? JSON.parse(text) : null;
   }
 
-  // wie api(), aber für Antworten, die Text und kein JSON sind (z. B. Log-Dateien)
   async function apiText(path) {
     const { res, text } = await send("GET", path, { headers: clientHeaders(client(), "GET", path) });
     if (!res.ok) throw toError(res, text);
@@ -392,11 +431,8 @@
   }
 
   // ---------- Server-Antworten ----------
+  const MAX_RESPONSES = 100, MAX_BODY_CHARS = 4000;
 
-  const MAX_RESPONSES = 100;
-  const MAX_BODY_CHARS = 4000;
-
-  // JSON schön einrücken, sonst Text wie er ist; sehr lange Antworten (Log-Dateien) kürzen
   function formatBody(text) {
     if (!text) return "(leer)";
     const json = parseJson(text);
@@ -415,20 +451,16 @@
     const ok = status >= 200 && status < 300;
     const entry = document.createElement("details");
     const summary = document.createElement("summary");
-
     summary.append(
             span(new Date().toLocaleTimeString(), "muted"),
             span(`${method} ${path}`),
             span(status === 0 ? "keine Antwort" : String(status), ok ? "ok" : "bad"),
             span(`${ms} ms`, "muted"),
     );
-
     const pre = document.createElement("pre");
     pre.textContent = formatBody(text);
-
     entry.append(summary, pre);
-    entry.open = !ok; // Fehler gleich aufgeklappt
-
+    entry.open = !ok;
     const box = $("responses");
     box.prepend(entry);
     while (box.children.length > MAX_RESPONSES) box.lastChild.remove();
@@ -448,7 +480,6 @@
   }
 
   // ---------- Helfer ----------
-
   function cell(tr, text, className) {
     const td = tr.insertCell();
     td.textContent = text;
@@ -464,28 +495,16 @@
     return b;
   }
 
-  // Backend schickt CheckResult extern getaggt: {"icmp": {...}} bzw. {"tcp": {...}}
   function unwrapResult(r) {
-    if (r?.kind) return { kind: r.kind, data: r }; // falls du später auf #[serde(tag = "kind")] umstellst
+    if (r?.kind) return { kind: r.kind, data: r };
     const [kind, data] = Object.entries(r ?? {})[0] ?? ["?", {}];
     return { kind, data };
   }
 
-  // "icmp" → "icmp", {"tcp": {"port": 80}} → "tcp"
-  function strategyKind(strategy) {
-    if (typeof strategy === "string") return strategy;
-    return Object.keys(strategy ?? {})[0] ?? "?";
-  }
-
+  const strategyKind = (s) => typeof s === "string" ? s : Object.keys(s ?? {})[0] ?? "?";
   const PORT_STATES = { open: "offen", closed: "geschlossen", filtered: "gefiltert", unreachable: "unerreichbar" };
+  const portState = (s) => typeof s === "string" ? { label: PORT_STATES[s] ?? s, error: null } : { label: "Fehler", error: s?.error ?? JSON.stringify(s) };
 
-  // PortState: "open" | "closed" | ... | {"error": "..."}
-  function portState(state) {
-    if (typeof state === "string") return { label: PORT_STATES[state] ?? state, error: null };
-    return { label: "Fehler", error: state?.error ?? JSON.stringify(state) };
-  }
-
-  // HttpError: null | "timeout" | "connect" | {"other": "..."}
   function httpError(error) {
     if (error == null) return null;
     if (error === "timeout") return "Timeout";
@@ -502,7 +521,6 @@
     return false;
   }
 
-  // Text für die Spalte "Zustand" in der Monitorliste
   function stateLabel(r) {
     const { kind, data } = unwrapResult(r);
     if (kind === "tcp") return portState(data.state).label;
@@ -511,7 +529,6 @@
     return isOnline(r) ? "online" : "offline";
   }
 
-  // HeartbeatResult hat kein eigenes "at", der Zeitpunkt steckt in beat.at
   function resultTime(kind, data) {
     const at = kind === "heartbeat" ? data.beat?.at ?? data.at : data.at;
     return at ? new Date(at).toLocaleTimeString() : "–";
@@ -519,22 +536,16 @@
 
   function formatUptime(sec) {
     if (sec == null) return "–";
-    const d = Math.floor(sec / 86400);
-    const h = Math.floor((sec % 86400) / 3600);
-    const m = Math.floor((sec % 3600) / 60);
+    const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
     return d ? `${d}d ${h}h ${m}m` : `${h}h ${m}m`;
   }
 
-  // Zufalls-Hex mit crypto.getRandomValues (crypto.randomUUID gibt es nur unter HTTPS/localhost)
   function randomHex(bytes) {
     const arr = crypto.getRandomValues(new Uint8Array(bytes));
     return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
-  // ---------- HMAC-SHA256 ----------
-  // Eigene Implementierung, weil crypto.subtle nur unter HTTPS/localhost existiert
-  // und die UI auch über http://<IP>:8000/ui laufen soll.
-
+  // ---------- HMAC-SHA256 (eigen, weil crypto.subtle nur HTTPS/localhost) ----------
   const SHA256_K = new Uint32Array([
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -554,11 +565,9 @@
     const view = new DataView(padded.buffer);
     view.setUint32(padded.length - 8, Math.floor(bitLen / 2 ** 32));
     view.setUint32(padded.length - 4, bitLen >>> 0);
-
     const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
     const w = new Uint32Array(64);
     const rotr = (x, n) => (x >>> n) | (x << (32 - n));
-
     for (let off = 0; off < padded.length; off += 64) {
       for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
       for (let i = 16; i < 64; i++) {
@@ -577,7 +586,6 @@
       }
       h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
     }
-
     const out = new Uint8Array(32);
     const outView = new DataView(out.buffer);
     h.forEach((v, i) => outView.setUint32(i * 4, v));
@@ -601,129 +609,345 @@
   const hexToBytes = (hex) => new Uint8Array((hex.match(/../g) ?? []).map((b) => parseInt(b, 16)));
   const bytesToHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   const normalizeMac = (mac) => mac.replace(/[^0-9a-fA-F]/g, "").toLowerCase();
-
   const hmacHex = (tokenHex, text) => bytesToHex(hmacSha256(hexToBytes(tokenHex), new TextEncoder().encode(text)));
+  const signAgent = (tokenHex, mac, ts, path, method) => hmacHex(tokenHex, [normalizeMac(mac), ts, path, method].join("\n"));
+  const signClient = (tokenHex, name, platform, ts, path, method) => hmacHex(tokenHex, [name, platform, ts, path, method].join("\n"));
 
-  // Agent: hex(HMAC-SHA256(agent_token, normalisierte_mac \n timestamp \n pfad \n methode))
-  function signAgent(tokenHex, mac, ts, path, method) {
-    return hmacHex(tokenHex, [normalizeMac(mac), ts, path, method].join("\n"));
-  }
-
-  // Client: hex(HMAC-SHA256(client_token, name \n plattform \n timestamp \n pfad \n methode))
-  function signClient(tokenHex, name, platform, ts, path, method) {
-    return hmacHex(tokenHex, [name, platform, ts, path, method].join("\n"));
-  }
-
-  // vollständiger Heartbeat-Body (HeartBeatReq)
-  function heartbeatPayload(id, mac, overrides = {}) {
-    return {
-      id,
-      mac,
-      uptime: 3600,
-      agent_version: "ui-test",
-      last_update: new Date(Date.now() - 86400000).toISOString(),
-      pending_reboot: false,
-      pending_update: false,
-      logged_in_user: "ui",
-      cpu_usage: 12.5,
-      ram_usage: 48.0,
-      volume_storage: { "C:": 71.4 },
-      ...overrides,
-    };
-  }
+  const heartbeatPayload = (id, mac, overrides = {}) => ({
+    id, mac, uptime: 3600, agent_version: "ui-test",
+    last_update: new Date(Date.now() - 86400000).toISOString(),
+    pending_reboot: false, pending_update: false, logged_in_user: "ui",
+    cpu_usage: 12.5, ram_usage: 48.0, volume_storage: { "C:": 71.4 }, ...overrides,
+  });
 
   const ms = (v) => (v != null ? `${v.toFixed(2)} ms` : "–");
-  const sleep = (t) => new Promise((resolve) => setTimeout(resolve, t));
-
-  function parseJson(text) {
-    try {
-      return JSON.parse(text);
-    } catch {
-      return null;
-    }
-  }
 
   // ---------- Status ----------
+  const pollOpts = () => ({ quiet: !$("logPolling").checked });
+  let serverStatus = null;
 
   async function loadStatus() {
-    const s = await api("GET", "/status");
+    const s = await api("GET", "/status", undefined, pollOpts());
+    serverStatus = s;
     const p = s.process ?? {};
     $("stUptime").textContent = formatUptime(s.uptime_sec);
-    $("stRam").textContent = p.memory_mb != null ? `${p.memory_mb} MB` : "–";
+    $("stProc").textContent = p.pid != null ? `${p.name} · PID ${p.pid}` : "Prozessinfo nicht verfügbar";
+    $("stRam").textContent = p.memory_mb != null ? `${p.memory_mb.toFixed(1)} MB` : "–";
     $("stCpu").textContent = p.cpu_usage_percent != null ? `${p.cpu_usage_percent.toFixed(1)} %` : "–";
     $("stAgents").textContent = s.registered_agents ?? "–";
     $("stLoops").textContent = s.running_loops ?? "–";
   }
 
-  // Kachel "Monitore": Anzahl + online / offline / pausiert
+  // ---------- Client-Info ----------
+  let clientInfo = null;
+
+  async function loadClientInfo() {
+    const c = client();
+    try {
+      clientInfo = (await api("GET", `/client/info/${c.id}`, undefined, pollOpts())).info ?? null;
+    } catch (e) {
+      clientInfo = null;
+      if (e.status !== 404) throw e;
+    }
+    renderClientInfo();
+  }
+
+  function kvList(dl, pairs) {
+    dl.replaceChildren();
+    for (const [key, value, className] of pairs) {
+      const dt = document.createElement("dt");
+      dt.textContent = key;
+      const dd = document.createElement("dd");
+      if (value instanceof Node) dd.append(value);
+      else dd.textContent = value ?? "–";
+      if (className) dd.className = className;
+      dl.append(dt, dd);
+    }
+  }
+
+  function renderClientInfo() {
+    const c = client(), i = clientInfo;
+    const form = $("clientUpdateForm");
+    const showsOwn = !$("updId").value || $("updId").value === c.id;
+    if (showsOwn && !form.contains(document.activeElement))
+      fillUpdateForm({ id: c.id, ...(i ?? { name: c.name, platform: c.platform, version: "" }) });
+    $("clientState").textContent = i ? "registriert" : "nicht gefunden";
+    $("clientState").className = i ? "ok" : "bad";
+    kvList($("clientInfo"), [
+      ["Name", i?.name ?? c.name],
+      ["Plattform", i?.platform ?? c.platform],
+      ["Version", i?.version],
+      ["Registriert von", i?.ip],
+      ["ID", c.id, "mono"],
+      ["Server", location.origin, "mono"],
+    ]);
+  }
+
+  // ---------- Client verwalten ----------
+  function fillUpdateForm(info) {
+    $("updId").value = info.id ?? "";
+    $("updName").value = info.name ?? "";
+    $("updPlatform").value = info.platform ?? "";
+    $("updVersion").value = info.version ?? "";
+  }
+
+  async function clientAdmin(method, path, id, body) {
+    if (id === client().id) return api(method, path, body);
+    const apiKey = $("regApiKey").value || localStorage.getItem("am.key") || "";
+    if (!apiKey) {
+      const err = new Error('Fremde Clients nur mit API-Key: unter „Client" → „Neuen Client registrieren" eintragen.');
+      err.status = 0;
+      throw err;
+    }
+    const headers = { "x-api-key": apiKey };
+    if (body) headers["Content-Type"] = "application/json";
+    const { res, text } = await send(method, path, { headers, body: body && JSON.stringify(body) });
+    if (!res.ok) throw toError(res, text);
+    return text ? JSON.parse(text) : null;
+  }
+
+  function updResult(text, ok) {
+    $("updResult").textContent = text;
+    $("updResult").className = ok ? "ok" : "bad";
+  }
+
+  $("btnUpdOwn").onclick = () => {
+    fillUpdateForm({ id: client().id, ...(clientInfo ?? { name: client().name, platform: client().platform }) });
+    updResult("", true);
+  };
+
+  $("btnUpdLoad").onclick = () => run(async () => {
+    const id = $("updId").value.trim();
+    try {
+      const { info } = await clientAdmin("GET", `/client/info/${id}`, id);
+      fillUpdateForm(info);
+      updResult(`geladen · registriert von ${info.ip}` + (id === client().id ? "" : " · per API-Key"), true);
+    } catch (e) {
+      updResult(e.message, false);
+    }
+  });
+
+  $("clientUpdateForm").onsubmit = (e) => {
+    e.preventDefault();
+    run(async () => {
+      const body = {
+        id: $("updId").value.trim(), name: $("updName").value.trim(),
+        platform: $("updPlatform").value.trim(), version: $("updVersion").value.trim(),
+      };
+      try {
+        await clientAdmin("POST", "/client/update", body.id, body);
+      } catch (err) { updResult(err.message, false); throw err; }
+      updResult("gespeichert", true);
+      if (body.id === client().id) {
+        $("clientName").value = body.name;
+        $("clientPlatform").value = body.platform;
+        localStorage.setItem("am.client", JSON.stringify(client()));
+      }
+      document.activeElement?.blur();
+      await refresh();
+    });
+  };
+
+  $("btnClientDelete").onclick = () => run(async () => {
+    const id = $("updId").value.trim();
+    if (!id) return;
+    const own = id === client().id;
+    if (!confirm(own
+            ? `Eigenen Client ${id} löschen? Danach funktioniert diese Seite erst nach einer neuen Registrierung wieder.`
+            : `Client ${id} löschen?`)) return;
+    try { await clientAdmin("DELETE", `/client/delete/${id}`, id); }
+    catch (err) { updResult(err.message, false); throw err; }
+
+    if (own) {
+      localStorage.removeItem("am.client");
+      for (const el of Object.values(CLIENT_FIELDS)) $(el).value = "";
+      fillUpdateForm({});
+      clientInfo = null;
+      $("clientPanel").hidden = false;
+      setConnection(false, "Client gelöscht, neu registrieren");
+      updResult("eigener Client gelöscht", true);
+      return;
+    }
+    fillUpdateForm({ id: client().id, ...(clientInfo ?? {}) });
+    updResult(`Client ${id} gelöscht`, true);
+  });
+
+  // ---------- Kennzahlen ----------
+  const pct = (v) => `${v >= 99.95 || v === 0 ? v.toFixed(0) : v.toFixed(1)} %`;
+  const availClass = (v) => v >= 99 ? "ok" : v >= 90 ? "warn" : "bad";
+
   function renderMonitorStats() {
-    let up = 0, down = 0, paused = 0;
+    let up = 0, down = 0, paused = 0, waiting = 0, ok = 0, total = 0;
     for (const m of monitors) {
       if (m.paused) paused++;
-      else if (m.latest && isOnline(m.latest)) up++;
-      else if (m.latest) down++;
+      else if (!m.latest) waiting++;
+      else if (isOnline(m.latest)) up++;
+      else down++;
+      for (const r of histories[m.id] ?? []) {
+        total++;
+        if (isOnline(r)) ok++;
+      }
     }
     $("stMonitors").textContent = monitors.length;
     $("stUp").textContent = up;
     $("stDown").textContent = down;
     $("stPaused").textContent = paused;
+    $("stWaiting").textContent = waiting;
+
+    $("stAvail").textContent = total ? pct(ok / total * 100) : "–";
+    $("stAvail").className = "value " + (total ? availClass(ok / total * 100) : "");
+    $("stAvailSub").textContent = total ? `${ok} von ${total} Prüfungen ok` : "noch keine Ergebnisse";
+
+    const expected = monitors.length - paused;
+    const loops = serverStatus?.running_loops;
+    $("stLoopsSub").textContent = loops == null ? "–" : loops === expected ? `passt zu ${expected} aktiven Monitoren` : `erwartet ${expected}!`;
+    $("stLoopsSub").className = "sub " + (loops != null && loops !== expected ? "warn" : "");
+
+    const hb = monitors.filter((m) => strategyKind(m.strategy) === "heartbeat");
+    const alive = hb.filter((m) => !m.paused && m.latest && isOnline(m.latest)).length;
+    $("stAgentsSub").textContent = `${hb.length} mit Monitor · ${alive} leben`;
   }
 
   // ---------- Monitore ----------
+  let monitors = [], histories = {}, selectedId = null;
 
-  let monitors = [];
-  let selectedId = null;
+  function latencyOf(r) {
+    const { kind, data } = unwrapResult(r);
+    if (kind === "icmp") return data.avg_rtt_ms ?? null;
+    if (kind === "tcp") return data.connect_ms ?? null;
+    if (kind === "http") return data.response_ms ?? null;
+    return null;
+  }
 
-  // lädt Monitorliste und, falls einer ausgewählt ist, dessen Verlauf und Log
+  function valueLabel(r) {
+    const { kind, data } = unwrapResult(r);
+    if (kind === "icmp") {
+      return data.received > 0
+              ? `${ms(data.avg_rtt_ms)} · ${data.received}/${data.sent}` + (data.loss_percent > 0 ? ` · ${Math.round(data.loss_percent)} % Verlust` : "")
+              : `keine Antwort (${data.received}/${data.sent})`;
+    }
+    if (kind === "tcp") {
+      const ps = portState(data.state);
+      return data.connect_ms != null ? `${ps.label} · ${ms(data.connect_ms)}` : ps.error ?? ps.label;
+    }
+    if (kind === "http") return data.status != null ? `HTTP ${data.status} · ${ms(data.response_ms)}` : httpError(data.error) ?? "–";
+    if (kind === "heartbeat") {
+      if (!data.alive) return "kein Heartbeat";
+      const b = data.beat ?? {};
+      return [b.logged_in_user, b.agent_version && `v${b.agent_version}`, b.uptime_sec != null && `up ${formatUptime(b.uptime_sec)}`]
+              .filter(Boolean).join(" · ");
+    }
+    return "–";
+  }
+
+  const availability = (hist) => !hist?.length ? null : hist.filter(isOnline).length / hist.length * 100;
+
+  function sparkline(hist, n = 30) {
+    const box = span("", "spark");
+    const last = (hist ?? []).slice(-n);
+    for (let i = last.length; i < n; i++) box.append(document.createElement("i"));
+    for (const r of last) {
+      const bar = document.createElement("i");
+      const { kind, data } = unwrapResult(r);
+      bar.className = isOnline(r) ? "ok" : "bad";
+      bar.title = `${resultTime(kind, data)} · ${valueLabel(r)}`;
+      box.append(bar);
+    }
+    return box;
+  }
+
+  function lastCheckTime(m) {
+    if (!m.latest) return "–";
+    const { kind, data } = unwrapResult(m.latest);
+    return resultTime(kind, data);
+  }
+
+  function sortMonitors(list) {
+    const order = { heartbeat: 0, icmp: 1, tcp: 2, http: 3 };
+    return list.sort((a, b) =>
+            (order[strategyKind(a.strategy)] ?? 9) - (order[strategyKind(b.strategy)] ?? 9)
+            || String(targetName(a.strategy)).localeCompare(String(targetName(b.strategy)))
+            || a.id.localeCompare(b.id));
+  }
+
+  async function loadHistories() {
+    const entries = await Promise.all(monitors.map(async (m) => {
+      try {
+        return [m.id, (await api("GET", `/monitor/history/${m.id}`, undefined, pollOpts())).history ?? []];
+      } catch (e) {
+        if (e.status === 401) throw e;
+        return [m.id, null];
+      }
+    }));
+    histories = Object.fromEntries(entries);
+  }
+
   async function refresh() {
     if (!hasClient()) return;
-
-    const [{ infos }] = await Promise.all([api("GET", "/monitor/info/all"), loadStatus()]);
-    monitors = infos;
+    try {
+      const [{ infos }] = await Promise.all([
+        api("GET", "/monitor/info/all", undefined, pollOpts()),
+        loadStatus(), loadClientInfo(),
+      ]);
+      monitors = sortMonitors(infos);
+      await loadHistories();
+      setConnection(true);
+    } catch (e) {
+      setConnection(false, e.status === 401 ? "Signatur abgelehnt" : "Fehler");
+      throw e;
+    }
     renderMonitors();
     renderMonitorStats();
+    renderAgentsOverview();
     $("lastRefresh").textContent = `aktualisiert ${new Date().toLocaleTimeString()}`;
-
     if (selectedId) {
       if (monitors.some((m) => m.id === selectedId)) {
-        await loadHistory();
-        await loadLog();
-      } else {
-        select(null);
-      }
+        renderDetail();
+        if (currentTab === "log") await loadLog();
+      } else select(null);
     }
+  }
+
+  function setConnection(ok, text) {
+    $("connDot").className = "dot " + (ok ? "ok" : "bad");
+    $("connText").textContent = ok ? `verbunden als ${client().name}` : text;
+    $("connText").className = ok ? "" : "bad";
+  }
+
+  function monitorStateClass(m) {
+    if (m.paused) return "paused";
+    if (!m.latest) return "none";
+    return isOnline(m.latest) ? "ok" : "bad";
   }
 
   function renderMonitors() {
     const tbody = $("monitors");
     tbody.replaceChildren();
-
-    if (!monitors.length) {
-      cell(tbody.insertRow(), "Keine Monitore aktiv.", "muted").colSpan = 7;
+    const filter = $("filter").value;
+    const shown = monitors.filter((m) => {
+      const cls = monitorStateClass(m);
+      return filter === "all" || (filter === "up" && cls === "ok") || (filter === "down" && cls === "bad") || (filter === "paused" && cls === "paused");
+    });
+    if (!shown.length) {
+      cell(tbody.insertRow(), monitors.length ? "Kein Monitor passt zum Filter." : "Keine Monitore aktiv.", "muted").colSpan = 9;
       return;
     }
-
-    for (const m of monitors) {
+    for (const m of shown) {
       const tr = tbody.insertRow();
       tr.className = "clickable" + (m.id === selectedId ? " selected" : "");
       tr.onclick = () => select(m.id);
-
-      // Zustand: Punkt + Text
-      const [label, cls] = m.paused
-              ? ["pausiert", "paused"]
-              : m.latest
-                      ? [stateLabel(m.latest), isOnline(m.latest) ? "ok" : "bad"]
-                      : ["noch kein Ergebnis", "none"];
-      const state = cell(tr, "");
-      state.append(span("", "dot " + cls), span(label, cls === "none" ? "muted" : cls));
-
+      const cls = monitorStateClass(m);
+      const label = cls === "paused" ? "pausiert" : cls === "none" ? "noch kein Ergebnis" : stateLabel(m.latest);
+      cell(tr, "").append(span("", "dot " + cls), span(label, cls === "none" ? "muted" : cls));
       cell(tr, targetName(m.strategy), "mono");
       cell(tr, strategyName(m.strategy));
+      cell(tr, m.latest ? valueLabel(m.latest) : "–", m.latest ? "" : "muted");
+      const hist = histories[m.id];
+      const avail = availability(hist);
+      cell(tr, avail == null ? "–" : pct(avail), "r " + (avail == null ? "muted" : availClass(avail)));
+      cell(tr, "").append(sparkline(hist));
+      cell(tr, lastCheckTime(m), "muted");
       cell(tr, `${m.interval_sec} s`, "r");
-      cell(tr, m.results ?? "–", "r");
-      cell(tr, m.ip_requester ?? "–", "muted");
-
-      // Klick auf einen Knopf soll nicht zusätzlich die Zeile auswählen
       const actions = cell(tr, "", "r nowrap");
       const onClick = (fn) => (e) => { e.stopPropagation(); run(fn); };
       actions.append(
@@ -736,14 +960,44 @@
     }
   }
 
-  // Ziel steckt jetzt in der Strategie: {"icmp": {"ip": …}}, {"heartbeat": {"mac": …}}
+  $("filter").onchange = renderMonitors;
+
+  function renderAgentsOverview() {
+    const tbody = $("agentsOverview");
+    tbody.replaceChildren();
+    const hb = monitors.filter((m) => strategyKind(m.strategy) === "heartbeat");
+    if (!hb.length) {
+      cell(tbody.insertRow(), "Keine Heartbeat-Monitore.", "muted").colSpan = 9;
+      return;
+    }
+    for (const m of hb) {
+      const tr = tbody.insertRow();
+      tr.className = "clickable" + (m.id === selectedId ? " selected" : "");
+      tr.onclick = () => select(m.id);
+      const hist = histories[m.id] ?? [];
+      const lastBeat = [...hist].reverse().map((r) => unwrapResult(r).data.beat).find(Boolean) ?? null;
+      const cls = monitorStateClass(m);
+      const label = cls === "paused" ? "pausiert" : cls === "none" ? "wartet" : cls === "ok" ? "lebt" : "kein Heartbeat";
+      cell(tr, "").append(span("", "dot " + cls), span(label, cls === "none" ? "muted" : cls));
+      const id = cell(tr, "", "mono");
+      id.append(document.createTextNode(targetName(m.strategy)), document.createElement("br"), span(m.id, "muted"));
+      cell(tr, lastBeat?.logged_in_user ?? "–", lastBeat ? "" : "muted");
+      cell(tr, lastBeat?.agent_version ?? "–", lastBeat ? "" : "muted");
+      cell(tr, lastBeat ? formatUptime(lastBeat.uptime_sec) : "–", "r");
+      cell(tr, lastBeat?.last_update ? new Date(lastBeat.last_update).toLocaleString() : "–", lastBeat ? "" : "muted");
+      const pr = lastBeat?.pending_reboot;
+      cell(tr, pr == null ? "–" : pr ? "ja" : "nein", pr == null ? "muted" : pr ? "bad" : "");
+      cell(tr, lastBeat?.at ? new Date(lastBeat.at).toLocaleString() : "nie", lastBeat ? "" : "muted");
+      const avail = availability(hist);
+      cell(tr, avail == null ? "–" : pct(avail), "r " + (avail == null ? "muted" : availClass(avail)));
+    }
+  }
+
   function targetName(strategy) {
     const [, fields] = Object.entries(strategy ?? {})[0] ?? ["?", {}];
     return fields?.ip ?? fields?.mac ?? "–";
   }
 
-  // {"icmp": {"ip": …}} → "ICMP", {"tcp": {"port": 80, …}} → "TCP :80",
-  // {"http": {"path": "/", "port": 443, "https": true, …}} → "HTTPS :443 /"
   function strategyName(strategy) {
     if (typeof strategy === "string") return strategy.toUpperCase();
     const [name, fields] = Object.entries(strategy ?? {})[0] ?? ["?", {}];
@@ -763,27 +1017,20 @@
     $("mac").hidden = s !== "heartbeat";
   };
 
-  // Standard-Port mitwechseln, solange der Port noch auf dem Standard des anderen Schemas steht
   $("https").onchange = () => {
     const port = $("port");
     if ($("https").checked && port.value === "80") port.value = "443";
     if (!$("https").checked && port.value === "443") port.value = "80";
   };
 
-  // so wie serde MonitorStrat erwartet:
-  // {"icmp": {"ip"}} | {"tcp": {"ip", "port"}} | {"http": {"ip", "path", "port", "https"}} | {"heartbeat": {"mac"}}
   function strategyBody() {
     const ip = $("target").value.trim();
     const port = Number($("port").value);
     switch ($("strategy").value) {
-      case "tcp":
-        return { tcp: { ip, port } };
-      case "http":
-        return { http: { ip, path: $("path").value.trim(), port, https: $("https").checked } };
-      case "heartbeat":
-        return { heartbeat: { mac: $("mac").value.trim() } };
-      default:
-        return { icmp: { ip } };
+      case "tcp": return { tcp: { ip, port } };
+      case "http": return { http: { ip, path: $("path").value.trim(), port, https: $("https").checked } };
+      case "heartbeat": return { heartbeat: { mac: $("mac").value.trim() } };
+      default: return { icmp: { ip } };
     }
   }
 
@@ -810,21 +1057,15 @@
   };
 
   // ---------- Agent ----------
+  let lastAgent = null;
 
-  let lastAgent = null; // { id, token, mac } des zuletzt hier registrierten Agents (token = agent_token als Hex)
-
-  // 1. Agent registrieren: {hostname, mac, ip_address} → {id, agent_token}
   $("agentForm").onsubmit = (e) => {
     e.preventDefault();
     run(async () => {
       const mac = $("agentMac").value.trim();
-
       const res = await api("POST", "/agent/register", {
-        hostname: $("agentHost").value.trim(),
-        mac,
-        ip_address: $("agentIp").value.trim(),
+        hostname: $("agentHost").value.trim(), mac, ip_address: $("agentIp").value.trim(),
       });
-
       lastAgent = { id: res.id, token: res.agent_token, mac };
       $("agentJson").textContent =
               JSON.stringify({ server_url: location.origin, agent_id: res.id, token: res.agent_token }, null, 2) +
@@ -834,7 +1075,6 @@
     });
   };
 
-  // 2. Heartbeat-Monitor für die MAC starten: Monitor-id = Agent-id
   $("agentMonitorForm").onsubmit = (e) => {
     e.preventDefault();
     run(async () => {
@@ -855,21 +1095,17 @@
     $("beatResult").className = res.status >= 200 && res.status < 300 ? "ok" : "bad";
   }
 
-  // 3. Heartbeat wie ein Agent schicken: heartbeatPayload() + x-timestamp + x-hmac, ohne Client-Signatur
   $("btnBeat").onclick = async () => {
     if (!lastAgent) return;
     showAgentResult(await sendBeat(lastAgent.id, lastAgent.token, lastAgent.mac, { agent_version: "ui" }));
     run(refresh);
   };
 
-  // 4. Agent löschen: DELETE /agent/delete/{id} mit Client-Signatur
-  //    Der Server stoppt dabei auch den Heartbeat-Monitor des Agents.
   $("btnDeleteAgent").onclick = async () => {
     if (!lastAgent) return;
     if (!confirm(`Agent ${lastAgent.id} löschen?`)) return;
     const res = await deleteAgent(lastAgent.id);
-    $("beatResult").textContent = `${res.status} ${errorText(res.text)}`;
-    $("beatResult").className = res.status >= 200 && res.status < 300 ? "ok" : "bad";
+    showAgentResult(res);
     if (res.status >= 200 && res.status < 300) {
       if (selectedId === lastAgent.id) select(null);
       lastAgent = null;
@@ -885,34 +1121,100 @@
   }
 
   async function stop(id) {
-    try {
-      await api("DELETE", `/monitor/stop/${id}`);
-    } catch (e) {
-      // 404: Server kennt den Monitor nicht (mehr) → einfach Liste neu laden
-      if (e.status !== 404) throw e;
-    }
+    try { await api("DELETE", `/monitor/stop/${id}`); }
+    catch (e) { if (e.status !== 404) throw e; }
     if (selectedId === id) select(null);
     await refresh();
   }
 
-  // ---------- Verlauf ----------
+  // ---------- Details ----------
+  let currentTab = "history";
 
   function select(id) {
     selectedId = id;
     $("detailSection").hidden = !id;
     renderMonitors();
+    renderAgentsOverview();
     if (!id) return;
-
-    const m = monitors.find((x) => x.id === id);
-    $("detailTitle").textContent = m ? `${targetName(m.strategy)} · ${strategyName(m.strategy)}` : id;
-    $("detailSub").textContent = m ? `alle ${m.interval_sec} s · ${id}` : "";
-    $("history").replaceChildren();
     $("log").textContent = "";
-    run(loadHistory);
-    run(loadLog);
+    renderDetail();
+    if (currentTab === "log") run(loadLog);
+    $("detailSection").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  // Spalten je Strategie: [Überschrift, CSS-Klasse]
+  function renderDetail() {
+    const m = monitors.find((x) => x.id === selectedId);
+    if (!m) return;
+    const hist = histories[m.id] ?? [];
+    const kind = strategyKind(m.strategy);
+
+    $("detailTitle").textContent = `${targetName(m.strategy)} · ${strategyName(m.strategy)}`;
+    $("detailSub").textContent = m.id;
+
+    const lat = hist.map(latencyOf).filter((v) => v != null);
+    const avail = availability(hist);
+    const lastBad = [...hist].reverse().find((r) => !isOnline(r));
+    const firstAt = hist.length ? resultTime(unwrapResult(hist[0]).kind, unwrapResult(hist[0]).data) : "–";
+    const [, fields] = Object.entries(m.strategy ?? {})[0] ?? ["?", {}];
+
+    const pairs = [
+      ["Zustand", m.paused ? "pausiert" : m.latest ? stateLabel(m.latest) : "noch kein Ergebnis", monitorStateClass(m)],
+      ["Letzter Wert", m.latest ? valueLabel(m.latest) : "–"],
+      ["Letzte Prüfung", lastCheckTime(m)],
+      ["Strategie", kind.toUpperCase()],
+      ...Object.entries(fields ?? {}).map(([k, v]) => [`  ${k}`, String(v), "mono"]),
+      ["Intervall", `${m.interval_sec} s`],
+      ["Gestartet von", m.ip_requester],
+      ["Ergebnisse", `${m.results} (Server hält max. 100)`],
+      ["Verfügbarkeit", avail == null ? "–" : `${pct(avail)} (${hist.filter(isOnline).length}/${hist.length})`, avail == null ? "" : availClass(avail)],
+      ["Ältestes Ergebnis", firstAt],
+    ];
+    if (lat.length) {
+      pairs.push(["Latenz Ø / min / max",
+        `${ms(lat.reduce((a, b) => a + b, 0) / lat.length)} / ${ms(Math.min(...lat))} / ${ms(Math.max(...lat))}`]);
+    }
+    const lastBadInfo = lastBad ? (() => { const u = unwrapResult(lastBad); return `${resultTime(u.kind, u.data)} · ${valueLabel(lastBad)}`; })() : "keiner im Verlauf";
+    pairs.push(["Letzter Fehler", lastBadInfo, lastBad ? "bad" : "ok"]);
+    kvList($("detailStats"), pairs);
+
+    renderChart(hist);
+    renderHistory(kind, hist);
+    $("raw").textContent = JSON.stringify({ info: m, history: hist }, null, 2);
+  }
+
+  function renderChart(hist) {
+    const box = $("detailChart");
+    if (!hist.length) { box.replaceChildren(span("Noch keine Ergebnisse.", "muted")); return; }
+
+    const W = 600, H = 110, P = 6;
+    const values = hist.map(latencyOf);
+    const known = values.filter((v) => v != null);
+    const max = known.length ? Math.max(...known) * 1.1 || 1 : 1;
+    const x = (i) => P + (hist.length <= 1 ? (W - 2 * P) / 2 : i * (W - 2 * P) / (hist.length - 1));
+    const y = (v) => H - P - 8 - v / max * (H - 2 * P - 8);
+
+    let path = "", pen = false;
+    values.forEach((v, i) => {
+      if (v == null) { pen = false; return; }
+      path += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)} `;
+      pen = true;
+    });
+
+    const marks = hist.map((r, i) => {
+      const color = isOnline(r) ? "var(--green)" : "var(--red)";
+      return `<rect x="${(x(i) - 1).toFixed(1)}" y="${H - P - 4}" width="2" height="4" fill="${color}"/>`;
+    }).join("");
+
+    box.innerHTML =
+            `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">` +
+            `<line x1="${P}" x2="${W - P}" y1="${H - P - 8}" y2="${H - P - 8}" stroke="currentColor" stroke-opacity=".15" vector-effect="non-scaling-stroke"/>` +
+            (path ? `<path d="${path}" fill="none" stroke="var(--blue)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>` : "") +
+            marks + `</svg>`;
+    const label = span(known.length ? `max ${ms(max / 1.1)}` : "keine Latenzwerte (nur Zustand)", "axis");
+    label.style.top = "4px";
+    box.append(label);
+  }
+
   const HISTORY_COLUMNS = {
     icmp: [["Zeit"], ["Status"], ["Antworten", "r"], ["Verlust", "r"], ["Ø RTT", "r"], ["Fehler"]],
     tcp: [["Zeit"], ["Status"], ["Port", "r"], ["Zustand"], ["Verbindung", "r"], ["Fehler"]],
@@ -931,29 +1233,20 @@
     $("historyHead").replaceChildren(tr);
   }
 
-  async function loadHistory() {
-    if (!selectedId) return;
-    const { history } = await api("GET", `/monitor/history/${selectedId}`);
-
-    const m = monitors.find((x) => x.id === selectedId);
-    renderHistoryHead(strategyKind(m?.strategy));
-
+  function renderHistory(kind, history) {
+    renderHistoryHead(kind);
     const tbody = $("history");
     tbody.replaceChildren();
-
     if (!history.length) {
       cell(tbody.insertRow(), "Noch keine Ergebnisse.", "muted").colSpan = 7;
       return;
     }
-
     for (const r of history.slice().reverse()) {
       const tr = tbody.insertRow();
       const { kind, data } = unwrapResult(r);
       const online = isOnline(r);
-
       cell(tr, resultTime(kind, data));
       cell(tr, online ? "online" : "offline", online ? "ok" : "bad");
-
       if (kind === "heartbeat") {
         cell(tr, formatUptime(data.beat?.uptime_sec), "r");
         cell(tr, data.beat?.agent_version ?? "–", data.beat?.agent_version ? "" : "muted");
@@ -985,33 +1278,22 @@
   }
 
   // ---------- Log ----------
-
   async function loadLog() {
     if (!selectedId) return;
     const pre = $("log");
-
     let text;
-    try {
-      text = await apiText(`/monitor/log/${selectedId}`);
-    } catch (e) {
-      // 404: Logging für diesen Monitor aus, oder es wurde noch nichts geschrieben
-      if (e.status === 404) {
-        pre.textContent = "Kein Log vorhanden (Logging aus oder noch nichts geschrieben).";
-        return;
-      }
+    try { text = await apiText(`/monitor/log/${selectedId}`); }
+    catch (e) {
+      if (e.status === 404) { pre.textContent = "Kein Log vorhanden (Logging aus oder noch nichts geschrieben)."; return; }
       throw e;
     }
-
     pre.textContent = text || "(leer)";
-    if ($("logFollow").checked) {
-      pre.scrollTop = pre.scrollHeight;
-    }
+    if ($("logFollow").checked) pre.scrollTop = pre.scrollHeight;
   }
 
   $("btnLogDownload").onclick = () => run(async () => {
     if (!selectedId) return;
     const text = await apiText(`/monitor/log/${selectedId}`);
-
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
@@ -1021,16 +1303,11 @@
   });
 
   // ---------- Fehler testen ----------
-
   const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
 
-  // Request ohne die Komfortfunktionen von api(): eigene Signatur, eigener Body, eigener Content-Type
-  // auth: null = ohne Client-Signatur, sonst Client-Daten (Standard: die eingetragenen);
-  // sign: Optionen für clientHeaders (verfälschte Signaturen); extra: zusätzliche Header (z. B. Agent-Signatur)
   async function raw(method, path, { auth = client(), sign = {}, extra = {}, body, contentType = "application/json" } = {}) {
     const headers = auth === null ? { ...extra } : { ...clientHeaders(auth, method, path, sign), ...extra };
     if (body !== undefined) headers["Content-Type"] = contentType;
-
     try {
       const { res, text } = await send(method, path, { headers, body });
       return { status: res.status, text };
@@ -1042,31 +1319,23 @@
   const startBody = (overrides) =>
           JSON.stringify({ strategy: { icmp: { ip: "127.0.0.1" } }, interval_sec: 5, timeout_ms: 2000, logging: true, ...overrides });
 
-  // wie startBody, aber ohne das angegebene Feld
   const startBodyWithout = (field) => {
     const body = JSON.parse(startBody());
     delete body[field];
     return JSON.stringify(body);
   };
 
-  // Legt einen Testmonitor an, führt die Schritte aus und stoppt ihn danach wieder
   async function withMonitor(steps, overrides) {
     const start = await raw("POST", "/monitor/start", { body: startBody(overrides) });
     const id = parseJson(start.text)?.id;
     if (!id) return { status: start.status, text: "Testmonitor konnte nicht angelegt werden: " + start.text };
-
-    try {
-      return await steps(id);
-    } finally {
-      await raw("DELETE", `/monitor/stop/${id}`);
-    }
+    try { return await steps(id); }
+    finally { await raw("DELETE", `/monitor/stop/${id}`); }
   }
 
-  // Adresse dieses Servers für den HTTP-Test: IPv4 aus der URL, sonst 127.0.0.1
   const selfIp = () => (/^\d{1,3}(\.\d{1,3}){3}$/.test(location.hostname) ? location.hostname : "127.0.0.1");
   const selfPort = () => Number(location.port) || (location.protocol === "https:" ? 443 : 80);
 
-  // Start, der fehlschlagen sollte. Legt der Server trotzdem einen Monitor an, wird er wieder gestoppt.
   async function startExpectFail(overrides) {
     const res = await raw("POST", "/monitor/start", { body: startBody(overrides) });
     const id = parseJson(res.text)?.id;
@@ -1074,31 +1343,18 @@
     return res;
   }
 
-  // ---- Agent-Helfer ----
-  // Jeder Test-Agent bekommt einen zufälligen Hostnamen und eine zufällige MAC und wird am Ende wieder gelöscht,
-  // damit keine Testdaten in der Datenbank liegen bleiben.
-
   const randomMac = () => randomHex(6).match(/../g).join(":");
-
   const registerBody = (overrides = {}) =>
           JSON.stringify({ hostname: "test-" + randomHex(4), mac: randomMac(), ip_address: "127.0.0.1", ...overrides });
 
   const heartbeatStart = (mac) => startBody({ strategy: { heartbeat: { mac } } });
-
   const beatBody = (id, mac, overrides) => JSON.stringify(heartbeatPayload(id, mac, overrides));
-
-  // Heartbeat-Body ohne das angegebene Feld
   const beatBodyWithout = (id, mac, field) => {
     const body = heartbeatPayload(id, mac);
     delete body[field];
     return JSON.stringify(body);
   };
 
-  const nowTs = () => String(Math.floor(Date.now() / 1000));
-
-  // Signatur-Header wie ein Agent. Optionen zum absichtlichen Verfälschen in den Tests:
-  // ts = eigener Zeitstempel, signPath / signMethod = anderer Pfad / andere Methode in der Signatur,
-  // rawMac = MAC ohne Normalisierung signieren, hmac = fester Wert
   function signedHeaders(token, mac, path, method, { ts = nowTs(), signPath = path, signMethod = method, rawMac = false, hmac } = {}) {
     const sig = hmac ?? (rawMac
             ? hmacHex(token, [mac, ts, signPath, signMethod].join("\n"))
@@ -1107,31 +1363,28 @@
   }
 
   const beatHeaders = (token, mac, sign = {}) => signedHeaders(token, mac, "/agent/heartbeat", "POST", sign);
-
-  // Heartbeat wie ein Agent: Agent-Signatur, ohne Client-Signatur
   const sendBeat = (id, token, mac, overrides, sign = {}) =>
           raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac, sign), body: beatBody(id, mac, overrides) });
-
-  // Agent löschen: Client-Signatur; Antwort {"message": ...}
   const deleteAgent = (id) => raw("DELETE", `/agent/delete/${id}`);
 
-  // Client-Registrierung als Test: nur Statuscode und Text
+  const updBody = (overrides = {}) => {
+    const c = client();
+    return JSON.stringify({ id: c.id, name: c.name, platform: c.platform, version: clientInfo?.version ?? "1.0", ...overrides });
+  };
+
+  const rawKey = (method, path, { key = $("regApiKey").value, extra = {}, body } = {}) =>
+          raw(method, path, { auth: null, extra: { "x-api-key": key, ...extra }, body });
+
   async function rawReg(apiKey, body) {
     try {
       const { res, text } = await registerClient(apiKey, body);
       return { status: res.status, text };
-    } catch {
-      return { status: 0, text: "Keine Antwort" };
-    }
+    } catch { return { status: 0, text: "Keine Antwort" }; }
   }
 
-  // falscher Client: gleiche Daten, aber zufälliger Token
   const wrongTokenClient = () => ({ ...client(), token: randomHex(32) });
-
-  // Registrierung, bei der nur der Statuscode zählt
   const register = (options) => raw("POST", "/agent/register", options);
 
-  // Registrierung, die fehlschlagen sollte. Legt der Server trotzdem einen Agent an, wird er wieder gelöscht.
   async function registerExpectFail(overrides) {
     const res = await register({ body: registerBody(overrides) });
     const id = parseJson(res.text)?.id;
@@ -1139,26 +1392,21 @@
     return res;
   }
 
-  // Registriert einen Test-Agent. Mit monitor = true wird auch der Heartbeat-Monitor gestartet.
-  // Am Ende werden Monitor und Agent wieder entfernt (404, falls der Test sie schon gelöscht hat, ist egal).
   async function withAgent(steps, { monitor = true } = {}) {
     const hostname = "test-" + randomHex(4);
     const mac = randomMac();
-
     const reg = await register({ body: registerBody({ hostname, mac }) });
     const id = parseJson(reg.text)?.id;
     const token = parseJson(reg.text)?.agent_token;
     if (!id || !token) {
-      if (id) await deleteAgent(id); // registriert, aber Antwort ohne Token: trotzdem aufräumen
+      if (id) await deleteAgent(id);
       return { status: 0, text: "Test-Agent konnte nicht registriert werden: " + reg.text };
     }
-
     try {
       if (monitor) {
         const start = await raw("POST", "/monitor/start", { body: heartbeatStart(mac) });
-        if (parseJson(start.text)?.id == null) {
+        if (parseJson(start.text)?.id == null)
           return { status: start.status, text: "Heartbeat-Monitor konnte nicht gestartet werden: " + start.text };
-        }
       }
       return await steps({ id, token, hostname, mac });
     } finally {
@@ -1167,8 +1415,6 @@
     }
   }
 
-  // Schickt n Requests gleichzeitig und zählt die Statuscodes.
-  // Ergebnis: { status, text, counts }, status = 500, falls irgendeiner 500 war, sonst der häufigste Code
   async function parallel(n, makeRequest) {
     const results = await Promise.all(Array.from({ length: n }, (_, i) => makeRequest(i)));
     const counts = {};
@@ -1178,8 +1424,14 @@
     return { status, text, counts, results };
   }
 
+  // Helfer für Beat-Signatur-Tests, um Wiederholung in scenarios[] zu vermeiden
+  const beatSignTest = (sign) => () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac, {}, sign));
+  const beatFieldTest = (field) => () => withAgent(({ id, token, mac }) =>
+          raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac), body: beatBodyWithout(id, mac, field) }));
+  const beatOverrideTest = (overrides) => () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac, overrides));
+
   const scenarios = [
-    // ---- Client-Signatur ----
+    // Client-Signatur
     { name: "Ohne Signatur-Header", expect: 401, run: () => raw("GET", "/status", { auth: null }) },
     { name: "Ohne x-client-id", expect: 401, run: () => raw("GET", "/status", { sign: { noId: true } }) },
     { name: "x-client-id ist keine UUID", expect: 401, run: () => raw("GET", "/status", { auth: { ...client(), id: "abc" } }) },
@@ -1196,16 +1448,33 @@
     { name: "Signatur für /status auf /monitor/info/all verwenden", expect: 401, run: () => raw("GET", "/monitor/info/all", { sign: { signPath: "/status" } }) },
     { name: "Falscher Token + kaputter Body", expect: 401, run: () => raw("POST", "/monitor/start", { auth: wrongTokenClient(), body: "kein json" }) },
 
-    // ---- Client-Registrierung (legt keine Clients an: pro IP ist nur einer erlaubt) ----
+    // Client-Registrierung
     { name: "Client registrieren ohne API-Key", expect: 401, run: () => rawReg(null, clientRegBody()) },
     { name: "Client registrieren mit falschem API-Key", expect: 401, run: () => rawReg("falsch", clientRegBody()) },
     { name: "Client registrieren: Body ist kein JSON", expect: 400, run: () => rawReg($("regApiKey").value, "kein json") },
-    { name: "Client registrieren: name fehlt", expect: 422, run: () => {
-        const b = clientRegBody(); delete b.name;
-        return rawReg($("regApiKey").value, b);
-      } },
+    { name: "Client registrieren: name fehlt", expect: 422, run: () => { const b = clientRegBody(); delete b.name; return rawReg($("regApiKey").value, b); } },
 
-    // ---- IDs ----
+    // Client verwalten
+    { name: "Client-Info: eigene ID", expect: 200, run: () => raw("GET", `/client/info/${client().id}`) },
+    { name: "Client-Info: fremde ID mit Signatur", expect: 403, run: () => raw("GET", `/client/info/${UNKNOWN_ID}`) },
+    { name: "Client-Info ohne Signatur", expect: 401, run: () => raw("GET", `/client/info/${client().id}`, { auth: null }) },
+    { name: "Client-Info: unbekannte ID mit API-Key", expect: 404, run: () => rawKey("GET", `/client/info/${UNKNOWN_ID}`) },
+    { name: "Client-Info: eigene ID mit API-Key", expect: 200, run: () => rawKey("GET", `/client/info/${client().id}`) },
+    { name: "Client-Info: falscher API-Key", expect: 401, run: () => rawKey("GET", `/client/info/${client().id}`, { key: "falsch" }) },
+    { name: "Client-Info: API-Key + fremde x-client-id", expect: 403, run: () => rawKey("GET", `/client/info/${client().id}`, { extra: { "x-client-id": UNKNOWN_ID } }) },
+    { name: "Client ändern: fremde ID mit Signatur", expect: 403, run: () => raw("POST", "/client/update", { body: updBody({ id: UNKNOWN_ID }) }) },
+    { name: "Client ändern: unbekannte ID mit API-Key", expect: 404, run: () => rawKey("POST", "/client/update", { body: updBody({ id: UNKNOWN_ID }) }) },
+    { name: "Client ändern ohne Signatur", expect: 401, run: () => raw("POST", "/client/update", { auth: null, body: updBody() }) },
+    { name: "Client ändern: id fehlt", expect: 422, run: () => { const b = JSON.parse(updBody()); delete b.id; return raw("POST", "/client/update", { body: JSON.stringify(b) }); } },
+    { name: "Client ändern: Name > 50 Zeichen", expect: 400, run: () => raw("POST", "/client/update", { body: updBody({ name: "x".repeat(51) }) }) },
+    { name: "Client ändern: Plattform > 12 Zeichen", expect: 400, run: () => raw("POST", "/client/update", { body: updBody({ platform: "x".repeat(13) }) }) },
+    { name: "Client ändern: eigener, gleiche Werte", expect: 200, run: () => raw("POST", "/client/update", { body: updBody() }) },
+    { name: "Client löschen: fremde ID mit Signatur", expect: 403, run: () => raw("DELETE", `/client/delete/${UNKNOWN_ID}`) },
+    { name: "Client löschen: unbekannte ID mit API-Key", expect: 404, run: () => rawKey("DELETE", `/client/delete/${UNKNOWN_ID}`) },
+    { name: "Client löschen ohne Signatur", expect: 401, run: () => raw("DELETE", `/client/delete/${UNKNOWN_ID}`, { auth: null }) },
+    { name: "Client löschen mit POST (falsche Methode)", expect: 405, run: () => raw("POST", `/client/delete/${UNKNOWN_ID}`) },
+
+    // IDs
     { name: "Unbekannte ID (History)", expect: 404, run: () => raw("GET", `/monitor/history/${UNKNOWN_ID}`) },
     { name: "Unbekannte ID (Info)", expect: 404, run: () => raw("GET", `/monitor/info/${UNKNOWN_ID}`) },
     { name: "Unbekannte ID stoppen", expect: 404, run: () => raw("DELETE", `/monitor/stop/${UNKNOWN_ID}`) },
@@ -1216,7 +1485,7 @@
     { name: "ID ist keine UUID", expect: 400, run: () => raw("GET", "/monitor/history/abc") },
     { name: "Log-ID ist keine UUID", expect: 400, run: () => raw("GET", "/monitor/log/..%2F..%2Fconfig.json") },
 
-    // ---- Request-Body ----
+    // Request-Body
     { name: "Body ist kein JSON", expect: 400, run: () => raw("POST", "/monitor/start", { body: "kein json" }) },
     { name: "Falscher Content-Type", expect: 415, run: () => raw("POST", "/monitor/start", { body: startBody(), contentType: "text/plain" }) },
     { name: "Pflichtfeld fehlt", expect: 422, run: () => raw("POST", "/monitor/start", { body: JSON.stringify({ strategy: { icmp: { ip: "127.0.0.1" } } }) }) },
@@ -1251,94 +1520,48 @@
     { name: "Heartbeat-Monitor für unbekannte MAC", expect: 404, run: () => startExpectFail({ strategy: { heartbeat: { mac: randomMac() } } }) },
     { name: "Heartbeat-Monitor mit ungültiger MAC (\"xyz\")", expect: 400, run: () => startExpectFail({ strategy: { heartbeat: { mac: "xyz" } } }) },
 
-    // ---- Fehlerantworten ----
+    // Fehlerantworten
     {
-      name: "Fehlerantwort hat JSON-Body mit \"error\"",
-      expect: "404 + error",
+      name: "Fehlerantwort hat JSON-Body mit \"error\"", expect: "404 + error",
       pass: (res) => res.status === 404 && typeof parseJson(res.text)?.error === "string",
       run: () => raw("GET", `/monitor/info/${UNKNOWN_ID}`),
     },
 
-    // ---- Agent: Registrierung ----
+    // Agent: Registrierung
     { name: "Agent registrieren ohne Client-Signatur", expect: 401, run: () => register({ auth: null, body: registerBody() }) },
     {
-      name: "Agent registrieren: Antwort enthält id und agent_token (64 Hex)",
-      expect: "id + agent_token",
-      pass: (res) => {
-        const j = parseJson(res.text);
-        return res.status === 200 && typeof j?.id === "string" && /^[0-9a-f]{64}$/.test(j?.agent_token ?? "");
-      },
-      run: async () => {
-        const res = await register({ body: registerBody() });
-        const id = parseJson(res.text)?.id;
-        if (id) await deleteAgent(id);
-        return res;
-      },
+      name: "Agent registrieren: Antwort enthält id und agent_token (64 Hex)", expect: "id + agent_token",
+      pass: (res) => { const j = parseJson(res.text); return res.status === 200 && typeof j?.id === "string" && /^[0-9a-f]{64}$/.test(j?.agent_token ?? ""); },
+      run: async () => { const res = await register({ body: registerBody() }); const id = parseJson(res.text)?.id; if (id) await deleteAgent(id); return res; },
     },
     {
-      name: "Agent registrieren: altes Feld token wird ignoriert",
-      expect: 200,
-      run: async () => {
-        const res = await register({ body: registerBody({ token: randomHex(16) }) });
-        const id = parseJson(res.text)?.id;
-        if (id) await deleteAgent(id);
-        return res;
-      },
+      name: "Agent registrieren: altes Feld token wird ignoriert", expect: 200,
+      run: async () => { const res = await register({ body: registerBody({ token: randomHex(16) }) }); const id = parseJson(res.text)?.id; if (id) await deleteAgent(id); return res; },
     },
     {
-      name: "Agent registrieren: MAC fehlt",
-      expect: 422,
-      run: () => {
-        const body = JSON.parse(registerBody());
-        delete body.mac;
-        return register({ body: JSON.stringify(body) });
-      },
+      name: "Agent registrieren: MAC fehlt", expect: 422,
+      run: () => { const body = JSON.parse(registerBody()); delete body.mac; return register({ body: JSON.stringify(body) }); },
     },
     { name: "Agent registrieren: Hostname zu lang (51 Zeichen)", expect: 400, run: () => registerExpectFail({ hostname: "h".repeat(51) }) },
     { name: "Agent registrieren: ungültige MAC (\"xyz\")", expect: 400, run: () => registerExpectFail({ mac: "xyz" }) },
     { name: "Agent registrieren: MAC als Dezimalzahl (alter Agent)", expect: 400, run: () => registerExpectFail({ mac: "159052694036868" }) },
     {
-      name: "Agent registrieren: ip_address fehlt",
-      expect: 422,
-      run: async () => {
-        const body = JSON.parse(registerBody());
-        delete body.ip_address;
-        const res = await register({ body: JSON.stringify(body) });
-        const id = parseJson(res.text)?.id;
-        if (id) await deleteAgent(id);
-        return res;
-      },
+      name: "Agent registrieren: ip_address fehlt", expect: 422,
+      run: async () => { const body = JSON.parse(registerBody()); delete body.ip_address; const res = await register({ body: JSON.stringify(body) }); const id = parseJson(res.text)?.id; if (id) await deleteAgent(id); return res; },
     },
     { name: "Agent registrieren: ip_address ungültig (\"999.1.1.1\")", expect: 422, run: () => registerExpectFail({ ip_address: "999.1.1.1" }) },
     { name: "Agent registrieren: ip_address als Hostname", expect: 422, run: () => registerExpectFail({ ip_address: "localhost" }) },
     {
-      name: "Agent registrieren: ip_address IPv6 (\"::1\")",
-      expect: 200,
-      run: async () => {
-        const res = await register({ body: registerBody({ ip_address: "::1" }) });
-        const id = parseJson(res.text)?.id;
-        if (id) await deleteAgent(id);
-        return res;
-      },
+      name: "Agent registrieren: ip_address IPv6 (\"::1\")", expect: 200,
+      run: async () => { const res = await register({ body: registerBody({ ip_address: "::1" }) }); const id = parseJson(res.text)?.id; if (id) await deleteAgent(id); return res; },
     },
     {
-      name: "Test-Agent: gleicher Hostname, andere MAC",
-      expect: 200,
-      run: () => withAgent(async ({ hostname }) => {
-        const res = await register({ body: registerBody({ hostname }) });
-        const id = parseJson(res.text)?.id;
-        if (id) await deleteAgent(id);
-        return res;
-      }, { monitor: false }),
+      name: "Test-Agent: gleicher Hostname, andere MAC", expect: 200,
+      run: () => withAgent(async ({ hostname }) => { const res = await register({ body: registerBody({ hostname }) }); const id = parseJson(res.text)?.id; if (id) await deleteAgent(id); return res; }, { monitor: false }),
     },
+    { name: "Test-Agent: gleiche MAC nochmal", expect: 409, run: () => withAgent(({ mac }) => register({ body: registerBody({ mac }) }), { monitor: false }) },
     {
-      name: "Test-Agent: gleiche MAC nochmal",
-      expect: 409,
-      run: () => withAgent(({ mac }) => register({ body: registerBody({ mac }) }), { monitor: false }),
-    },
-    {
-      name: "Test-Agent: Heartbeat-Monitor-ID = Agent-ID",
-      expect: "gleiche id",
+      name: "Test-Agent: Heartbeat-Monitor-ID = Agent-ID", expect: "gleiche id",
       pass: (res) => res.status === 200 && res.same === true,
       run: () => withAgent(async ({ id, mac }) => {
         const start = await raw("POST", "/monitor/start", { body: heartbeatStart(mac) });
@@ -1348,51 +1571,41 @@
       }, { monitor: false }),
     },
     {
-      name: "Test-Agent: zweiter Heartbeat-Monitor für dieselbe MAC",
-      expect: 409,
+      name: "Test-Agent: zweiter Heartbeat-Monitor für dieselbe MAC", expect: 409,
       run: () => withAgent(async ({ id, mac }) => {
         const res = await raw("POST", "/monitor/start", { body: heartbeatStart(mac) });
-        // falls der Server ihn doch anlegt: zweimal stoppen, damit möglichst nichts übrig bleibt
         if (res.status === 200) await raw("DELETE", `/monitor/stop/${id}`);
         return res;
       }),
     },
 
-    // ---- Agent: Signatur ----
-    { name: "Signatur: Selbsttest gegen Testvektoren", expect: "ok", pass: (res) => res.status === 200, run: async () => {
+    // Agent: Signatur
+    {
+      name: "Signatur: Selbsttest gegen Testvektoren", expect: "ok", pass: (res) => res.status === 200,
+      run: async () => {
         const t = "3f1c9a2e5b7d4e8a9c217d4e5f6a8b90c55ad015a3bf4f1b2b0b822cd15d6c1e";
         const ok = signAgent(t, "AA:BB:CC:DD:EE:FF", "1765458480", "/agent/heartbeat", "POST") === "7602580f88ae5a992aeafc001dc5f5b1c4b66fabaf2095a069e7de4828721767"
                 && signClient(t, "admin-ui", "web", "1765458480", "/status", "GET") === "4920e0d929d3a75d6026d5f3b246ffa955d7a5813324564840992655d2fbc111";
         return { status: ok ? 200 : 0, text: ok ? "UI signiert korrekt" : "UI-Implementierung falsch" };
-      } },
-    { name: "Heartbeat ohne Signatur-Header", expect: 401, run: () => withAgent(({ id, mac }) =>
-              raw("POST", "/agent/heartbeat", { auth: null, body: beatBody(id, mac) })) },
-    { name: "Heartbeat nur mit x-hmac (ohne x-timestamp)", expect: 401, run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { auth: null, extra: { "x-hmac": signAgent(token, mac, nowTs(), "/agent/heartbeat", "POST") }, body: beatBody(id, mac) })) },
+      },
+    },
+    { name: "Heartbeat ohne Signatur-Header", expect: 401, run: () => withAgent(({ id, mac }) => raw("POST", "/agent/heartbeat", { auth: null, body: beatBody(id, mac) })) },
+    { name: "Heartbeat nur mit x-hmac (ohne x-timestamp)", expect: 401, run: () => withAgent(({ id, token, mac }) => raw("POST", "/agent/heartbeat", { auth: null, extra: { "x-hmac": signAgent(token, mac, nowTs(), "/agent/heartbeat", "POST") }, body: beatBody(id, mac) })) },
     { name: "Heartbeat für unbekannte Agent-ID", expect: 404, run: () => sendBeat(UNKNOWN_ID, randomHex(32), randomMac()) },
     { name: "Test-Agent: Heartbeat mit richtiger Signatur, ohne Client-Signatur", expect: 200, run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac)) },
     { name: "Test-Agent: Heartbeat mit falschem Token", expect: 401, run: () => withAgent(({ id, mac }) => sendBeat(id, randomHex(32), mac)) },
     { name: "Test-Agent: Token eines anderen Agents", expect: 401, run: () => withAgent((a) => withAgent((b) => sendBeat(a.id, b.token, a.mac))) },
-    { name: "Test-Agent: Signatur kein Hex (\"xyz\")", expect: 401, run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac, {}, { hmac: "xyz" })) },
-    { name: "Test-Agent: Zeitstempel 120 s alt", expect: 401, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, {}, { ts: String(Math.floor(Date.now() / 1000) - 120) })) },
-    { name: "Test-Agent: Zeitstempel 120 s in der Zukunft", expect: 401, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, {}, { ts: String(Math.floor(Date.now() / 1000) + 120) })) },
-    { name: "Test-Agent: Zeitstempel 30 s alt (im Fenster)", expect: 200, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, {}, { ts: String(Math.floor(Date.now() / 1000) - 30) })) },
-    { name: "Test-Agent: Zeitstempel mit Nachkommastellen", expect: 401, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, {}, { ts: String(Date.now() / 1000) })) },
-    { name: "Test-Agent: Zeitstempel keine Zahl (\"jetzt\")", expect: 401, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, {}, { ts: "jetzt" })) },
-    { name: "Test-Agent: falschen Pfad signiert", expect: 401, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, {}, { signPath: "/agent/delete/" + id })) },
-    { name: "Test-Agent: falsche Methode signiert (GET statt POST)", expect: 401, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, {}, { signMethod: "GET" })) },
-    { name: "Test-Agent: MAC mit Doppelpunkten signiert", expect: 401, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, {}, { rawMac: true })) },
+    { name: "Test-Agent: Signatur kein Hex (\"xyz\")", expect: 401, run: beatSignTest({ hmac: "xyz" }) },
+    { name: "Test-Agent: Zeitstempel 120 s alt", expect: 401, run: beatSignTest({ ts: String(Math.floor(Date.now() / 1000) - 120) }) },
+    { name: "Test-Agent: Zeitstempel 120 s in der Zukunft", expect: 401, run: beatSignTest({ ts: String(Math.floor(Date.now() / 1000) + 120) }) },
+    { name: "Test-Agent: Zeitstempel 30 s alt (im Fenster)", expect: 200, run: beatSignTest({ ts: String(Math.floor(Date.now() / 1000) - 30) }) },
+    { name: "Test-Agent: Zeitstempel mit Nachkommastellen", expect: 401, run: beatSignTest({ ts: String(Date.now() / 1000) }) },
+    { name: "Test-Agent: Zeitstempel keine Zahl (\"jetzt\")", expect: 401, run: beatSignTest({ ts: "jetzt" }) },
+    { name: "Test-Agent: falschen Pfad signiert", expect: 401, run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac, {}, { signPath: "/agent/delete/" + id })) },
+    { name: "Test-Agent: falsche Methode signiert (GET statt POST)", expect: 401, run: beatSignTest({ signMethod: "GET" }) },
+    { name: "Test-Agent: MAC mit Doppelpunkten signiert", expect: 401, run: beatSignTest({ rawMac: true }) },
     {
-      name: "Test-Agent: Replay derselben Signatur (im Fenster erlaubt)",
-      expect: 200,
+      name: "Test-Agent: Replay derselben Signatur (im Fenster erlaubt)", expect: 200,
       run: () => withAgent(async ({ id, token, mac }) => {
         const sign = { ts: nowTs() };
         await sendBeat(id, token, mac, {}, sign);
@@ -1400,136 +1613,57 @@
       }),
     },
 
-    // ---- Agent: Heartbeat-Inhalt ----
-    {
-      name: "Heartbeat: MAC fehlt im Body",
-      expect: 422,
-      run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac), body: beatBodyWithout(id, mac, "mac") })),
-    },
-    {
-      name: "Test-Agent: Heartbeat ohne gestarteten Monitor",
-      expect: 404,
-      run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac), { monitor: false }),
-    },
-    {
-      name: "Test-Agent: Heartbeat mit falscher MAC im Body",
-      expect: 406,
-      run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac), body: beatBody(id, randomMac()) })),
-    },
-    {
-      name: "Test-Agent: Heartbeat mit ungültiger MAC im Body (\"xyz\")",
-      expect: 400,
-      run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac), body: beatBody(id, "xyz") })),
-    },
-    { name: "Test-Agent: Heartbeat mit agent_version über 10 Zeichen", expect: 400, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, { agent_version: "x".repeat(11) })) },
-    { name: "Test-Agent: logged_in_user über 100 Zeichen", expect: 400, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, { logged_in_user: "u".repeat(101) })) },
-    { name: "Test-Agent: Domain-Benutzer (\"FHOOE\\\\p50232\")", expect: 200, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, { logged_in_user: "FHOOE\\p50232" })) },
+    // Agent: Heartbeat-Inhalt
+    { name: "Heartbeat: MAC fehlt im Body", expect: 422, run: beatFieldTest("mac") },
+    { name: "Test-Agent: Heartbeat ohne gestarteten Monitor", expect: 404, run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac), { monitor: false }) },
+    { name: "Test-Agent: Heartbeat mit falscher MAC im Body", expect: 406, run: () => withAgent(({ id, token, mac }) => raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac), body: beatBody(id, randomMac()) })) },
+    { name: "Test-Agent: Heartbeat mit ungültiger MAC im Body (\"xyz\")", expect: 400, run: () => withAgent(({ id, token, mac }) => raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac), body: beatBody(id, "xyz") })) },
+    { name: "Test-Agent: Heartbeat mit agent_version über 10 Zeichen", expect: 400, run: beatOverrideTest({ agent_version: "x".repeat(11) }) },
+    { name: "Test-Agent: logged_in_user über 100 Zeichen", expect: 400, run: beatOverrideTest({ logged_in_user: "u".repeat(101) }) },
+    { name: "Test-Agent: Domain-Benutzer (\"FHOOE\\\\p50232\")", expect: 200, run: beatOverrideTest({ logged_in_user: "FHOOE\\p50232" }) },
     ...["last_update", "pending_reboot", "logged_in_user", "pending_update", "cpu_usage", "ram_usage", "volume_storage"].map((field) => ({
-      name: `Test-Agent: Heartbeat ohne ${field}`,
-      expect: 422,
-      run: () => withAgent(({ id, token, mac }) =>
-              raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac), body: beatBodyWithout(id, mac, field) })),
+      name: `Test-Agent: Heartbeat ohne ${field}`, expect: 422, run: beatFieldTest(field),
     })),
-    { name: "Test-Agent: last_update ohne Zeitzone", expect: 422, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, { last_update: "2026-12-03T14:12:00" })) },
-    { name: "Test-Agent: last_update kein Datum (\"gestern\")", expect: 422, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, { last_update: "gestern" })) },
-    { name: "Test-Agent: cpu_usage als Text (\"12%\")", expect: 422, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, { cpu_usage: "12%" })) },
-    { name: "Test-Agent: volume_storage als Liste", expect: 422, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, { volume_storage: [71.4] })) },
-    { name: "Test-Agent: volume_storage mit Mountpoints (\"/\", \"/home\")", expect: 200, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, { volume_storage: { "/": 40.1, "/home": 63.0 } })) },
-    { name: "Test-Agent: volume_storage leer", expect: 200, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, { volume_storage: {} })) },
-    { name: "Test-Agent: pending_reboot als Text (\"ja\")", expect: 422, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, { pending_reboot: "ja" })) },
-    { name: "Test-Agent: Heartbeat mit leerem logged_in_user", expect: 200, run: () => withAgent(({ id, token, mac }) =>
-              sendBeat(id, token, mac, { logged_in_user: "" })) },
+    { name: "Test-Agent: last_update ohne Zeitzone", expect: 422, run: beatOverrideTest({ last_update: "2026-12-03T14:12:00" }) },
+    { name: "Test-Agent: last_update kein Datum (\"gestern\")", expect: 422, run: beatOverrideTest({ last_update: "gestern" }) },
+    { name: "Test-Agent: cpu_usage als Text (\"12%\")", expect: 422, run: beatOverrideTest({ cpu_usage: "12%" }) },
+    { name: "Test-Agent: volume_storage als Liste", expect: 422, run: beatOverrideTest({ volume_storage: [71.4] }) },
+    { name: "Test-Agent: volume_storage mit Mountpoints (\"/\", \"/home\")", expect: 200, run: beatOverrideTest({ volume_storage: { "/": 40.1, "/home": 63.0 } }) },
+    { name: "Test-Agent: volume_storage leer", expect: 200, run: beatOverrideTest({ volume_storage: {} }) },
+    { name: "Test-Agent: pending_reboot als Text (\"ja\")", expect: 422, run: beatOverrideTest({ pending_reboot: "ja" }) },
+    { name: "Test-Agent: Heartbeat mit leerem logged_in_user", expect: 200, run: beatOverrideTest({ logged_in_user: "" }) },
     {
-      name: "Test-Agent: Heartbeat an pausierten Monitor",
-      expect: 406,
-      run: () => withAgent(async ({ id, token, mac }) => {
-        await raw("POST", `/monitor/pause/${id}`);
-        return sendBeat(id, token, mac);
-      }),
+      name: "Test-Agent: Heartbeat an pausierten Monitor", expect: 406,
+      run: () => withAgent(async ({ id, token, mac }) => { await raw("POST", `/monitor/pause/${id}`); return sendBeat(id, token, mac); }),
     },
     {
-      name: "Test-Agent: nach Heartbeat alive und neue Felder im Verlauf",
-      expect: "alive + Felder",
+      name: "Test-Agent: nach Heartbeat alive und neue Felder im Verlauf", expect: "alive + Felder",
       pass: (res) => {
         const last = (parseJson(res.text)?.history ?? []).at(-1);
         const data = unwrapResult(last).data;
-        return res.status === 200 && data?.alive === true
-                && data.beat?.logged_in_user === "ui"
-                && data.beat?.pending_reboot === false
-                && typeof data.beat?.last_update === "string";
+        return res.status === 200 && data?.alive === true && data.beat?.logged_in_user === "ui" && data.beat?.pending_reboot === false && typeof data.beat?.last_update === "string";
       },
-      run: () => withAgent(async ({ id, token, mac }) => {
-        await sendBeat(id, token, mac);
-        await sleep(5500); // nächster Tick des Heartbeat-Loops (Intervall 5 s)
-        return raw("GET", `/monitor/history/${id}`);
-      }),
+      run: () => withAgent(async ({ id, token, mac }) => { await sendBeat(id, token, mac); await sleep(5500); return raw("GET", `/monitor/history/${id}`); }),
     },
     {
-      name: "Test-Agent: Heartbeat nach Stopp",
-      expect: 404,
-      run: () => withAgent(async ({ id, token, mac }) => {
-        await raw("DELETE", `/monitor/stop/${id}`);
-        return sendBeat(id, token, mac);
-      }),
+      name: "Test-Agent: Heartbeat nach Stopp", expect: 404,
+      run: () => withAgent(async ({ id, token, mac }) => { await raw("DELETE", `/monitor/stop/${id}`); return sendBeat(id, token, mac); }),
     },
 
-    // ---- Agent: Löschen ----
+    // Agent: Löschen
     { name: "Test-Agent: löschen", expect: 200, run: () => withAgent(({ id }) => deleteAgent(id), { monitor: false }) },
+    { name: "Test-Agent: löschen ohne Client-Signatur", expect: 401, run: () => withAgent(({ id }) => raw("DELETE", `/agent/delete/${id}`, { auth: null }), { monitor: false }) },
     {
-      name: "Test-Agent: löschen ohne Client-Signatur",
-      expect: 401,
-      run: () => withAgent(({ id }) => raw("DELETE", `/agent/delete/${id}`, { auth: null }), { monitor: false }),
-    },
-    {
-      name: "Test-Agent: löschen nur mit Agent-Signatur (ohne Client-Signatur)",
-      expect: 401,
-      run: () => withAgent(({ id, token, mac }) => {
-        const path = `/agent/delete/${id}`;
-        return raw("DELETE", path, { auth: null, extra: signedHeaders(token, mac, path, "DELETE") });
-      }, { monitor: false }),
+      name: "Test-Agent: löschen nur mit Agent-Signatur (ohne Client-Signatur)", expect: 401,
+      run: () => withAgent(({ id, token, mac }) => { const path = `/agent/delete/${id}`; return raw("DELETE", path, { auth: null, extra: signedHeaders(token, mac, path, "DELETE") }); }, { monitor: false }),
     },
     { name: "Unbekannten Agent löschen", expect: 404, run: () => deleteAgent(UNKNOWN_ID) },
     { name: "Agent löschen: ID ist keine UUID", expect: 400, run: () => deleteAgent("abc") },
+    { name: "Test-Agent: zweimal löschen", expect: 404, run: () => withAgent(async ({ id }) => { await deleteAgent(id); return deleteAgent(id); }, { monitor: false }) },
+    { name: "Test-Agent: Löschen stoppt Heartbeat-Monitor", expect: 404, run: () => withAgent(async ({ id }) => { await deleteAgent(id); return raw("GET", `/monitor/info/${id}`); }) },
+    { name: "Test-Agent: Heartbeat nach Löschen", expect: 404, run: () => withAgent(async ({ id, token, mac }) => { await deleteAgent(id); return sendBeat(id, token, mac); }) },
     {
-      name: "Test-Agent: zweimal löschen",
-      expect: 404,
-      run: () => withAgent(async ({ id }) => {
-        await deleteAgent(id);
-        return deleteAgent(id);
-      }, { monitor: false }),
-    },
-    {
-      name: "Test-Agent: Löschen stoppt Heartbeat-Monitor",
-      expect: 404,
-      run: () => withAgent(async ({ id }) => {
-        await deleteAgent(id);
-        return raw("GET", `/monitor/info/${id}`);
-      }),
-    },
-    {
-      name: "Test-Agent: Heartbeat nach Löschen",
-      expect: 404,
-      run: () => withAgent(async ({ id, token, mac }) => {
-        await deleteAgent(id);
-        return sendBeat(id, token, mac);
-      }),
-    },
-    {
-      name: "Test-Agent: nach Löschen gleiche MAC neu registrieren, neuer Token",
-      expect: "200 + neuer Token",
+      name: "Test-Agent: nach Löschen gleiche MAC neu registrieren, neuer Token", expect: "200 + neuer Token",
       pass: (res) => res.status === 200 && res.newToken === true,
       run: () => withAgent(async ({ id, token, hostname, mac }) => {
         await deleteAgent(id);
@@ -1540,29 +1674,23 @@
       }, { monitor: false }),
     },
 
-    // ---- Gleichzeitige Requests: Race zwischen Prüfung im RAM und INSERT in die DB ----
-    // Das Zeitfenster ist klein; deshalb bis zu 30 Runden mit je 6 Requests (Browser-Limit pro Host).
+    // Race Conditions
     {
-      name: "Race: gleichzeitig registrieren, gleiche MAC (bis 30 Runden)",
-      expect: "nie 500",
+      name: "Race: gleichzeitig registrieren, gleiche MAC (bis 30 Runden)", expect: "nie 500",
       pass: (res) => res.status !== 500,
       run: async () => {
         let last;
         for (let round = 1; round <= 30; round++) {
           const mac = randomMac();
           last = await parallel(6, () => register({ body: registerBody({ mac }) }));
-          for (const r of last.results) {
-            const id = parseJson(r.text)?.id;
-            if (id) await deleteAgent(id);
-          }
+          for (const r of last.results) { const id = parseJson(r.text)?.id; if (id) await deleteAgent(id); }
           if (last.counts[500]) return { ...last, text: `Runde ${round}: ${last.text}` };
         }
         return { ...last, text: `30 Runden ohne 500, letzte: ${last.text}` };
       },
     },
     {
-      name: "Race: gleichzeitig Heartbeat-Monitor starten (bis 30 Runden)",
-      expect: "nie 500",
+      name: "Race: gleichzeitig Heartbeat-Monitor starten (bis 30 Runden)", expect: "nie 500",
       pass: (res) => res.status !== 500,
       run: () => withAgent(async ({ id, mac }) => {
         let last;
@@ -1575,76 +1703,33 @@
       }, { monitor: false }),
     },
 
-    // ---- Pause / Fortsetzen (mit Testmonitor) ----
+    // Pause / Fortsetzen
     {
-      name: "Testmonitor: Pause wird gespeichert",
-      expect: 'paused: true',
+      name: "Testmonitor: Pause wird gespeichert", expect: "paused: true",
       pass: (res) => res.status === 200 && parseJson(res.text)?.info?.paused === true,
-      run: () => withMonitor(async (id) => {
-        await raw("POST", `/monitor/pause/${id}`);
-        return raw("GET", `/monitor/info/${id}`);
-      }),
+      run: () => withMonitor(async (id) => { await raw("POST", `/monitor/pause/${id}`); return raw("GET", `/monitor/info/${id}`); }),
     },
-    {
-      name: "Testmonitor: zweimal pausieren",
-      expect: 409,
-      run: () => withMonitor(async (id) => {
-        await raw("POST", `/monitor/pause/${id}`);
-        return raw("POST", `/monitor/pause/${id}`);
-      }),
-    },
-    {
-      name: "Testmonitor: fortsetzen ohne Pause",
-      expect: 409,
-      run: () => withMonitor((id) => raw("POST", `/monitor/resume/${id}`)),
-    },
-    {
-      name: "Testmonitor: pausierten Monitor stoppen",
-      expect: 200,
-      run: () => withMonitor(async (id) => {
-        await raw("POST", `/monitor/pause/${id}`);
-        return raw("DELETE", `/monitor/stop/${id}`);
-      }),
-    },
+    { name: "Testmonitor: zweimal pausieren", expect: 409, run: () => withMonitor(async (id) => { await raw("POST", `/monitor/pause/${id}`); return raw("POST", `/monitor/pause/${id}`); }) },
+    { name: "Testmonitor: fortsetzen ohne Pause", expect: 409, run: () => withMonitor((id) => raw("POST", `/monitor/resume/${id}`)) },
+    { name: "Testmonitor: pausierten Monitor stoppen", expect: 200, run: () => withMonitor(async (id) => { await raw("POST", `/monitor/pause/${id}`); return raw("DELETE", `/monitor/stop/${id}`); }) },
 
-    // ---- TCP (mit Testmonitor) ----
+    // TCP / HTTP
     {
-      name: "Testmonitor TCP (Port 1): erstes Ergebnis",
-      expect: "tcp-Ergebnis",
+      name: "Testmonitor TCP (Port 1): erstes Ergebnis", expect: "tcp-Ergebnis",
       pass: (res) => res.status === 200 && unwrapResult(parseJson(res.text)?.history?.[0]).kind === "tcp",
-      run: () => withMonitor(async (id) => {
-        await sleep(2500); // erster Tick sofort, Timeout 2000 ms
-        return raw("GET", `/monitor/history/${id}`);
-      }, { strategy: { tcp: { ip: "127.0.0.1", port: 1 } } }),
-    },
-
-    // ---- HTTP (mit Testmonitor) ----
-    {
-      name: "Testmonitor HTTP auf diesen Server (GET /)",
-      expect: "HTTP 200",
-      pass: (res) => {
-        const { kind, data } = unwrapResult(parseJson(res.text)?.history?.[0]);
-        return res.status === 200 && kind === "http" && data.status === 200;
-      },
-      run: () => withMonitor(async (id) => {
-        await sleep(2500); // erster Tick sofort, Timeout 2000 ms
-        return raw("GET", `/monitor/history/${id}`);
-      }, { strategy: { http: { ip: selfIp(), path: "/", port: selfPort(), https: false } } }),
-    },
-
-    // ---- Logging (mit Testmonitor) ----
-    {
-      name: "Testmonitor mit Logging: Log abrufen",
-      expect: 200,
-      run: () => withMonitor((id) => raw("GET", `/monitor/log/${id}`)),
+      run: () => withMonitor(async (id) => { await sleep(2500); return raw("GET", `/monitor/history/${id}`); }, { strategy: { tcp: { ip: "127.0.0.1", port: 1 } } }),
     },
     {
-      name: "Testmonitor ohne Logging: Log abrufen",
-      expect: 404,
-      run: () => withMonitor((id) => raw("GET", `/monitor/log/${id}`), { logging: false }),
+      name: "Testmonitor HTTP auf diesen Server (GET /)", expect: "HTTP 200",
+      pass: (res) => { const { kind, data } = unwrapResult(parseJson(res.text)?.history?.[0]); return res.status === 200 && kind === "http" && data.status === 200; },
+      run: () => withMonitor(async (id) => { await sleep(2500); return raw("GET", `/monitor/history/${id}`); }, { strategy: { http: { ip: selfIp(), path: "/", port: selfPort(), https: false } } }),
     },
 
-    // ---- Routing ----
+    // Logging
+    { name: "Testmonitor mit Logging: Log abrufen", expect: 200, run: () => withMonitor((id) => raw("GET", `/monitor/log/${id}`)) },
+    { name: "Testmonitor ohne Logging: Log abrufen", expect: 404, run: () => withMonitor((id) => raw("GET", `/monitor/log/${id}`), { logging: false }) },
+
+    // Routing
     { name: "Unbekannte Route", expect: 404, run: () => raw("GET", "/gibt-es-nicht") },
     { name: "Falsche Methode", expect: 405, run: () => raw("GET", "/monitor/start") },
   ];
@@ -1665,10 +1750,8 @@
   async function runTest(s) {
     s.got.textContent = "…";
     s.got.className = "r muted";
-
     const res = await s.run();
     const pass = s.pass ? s.pass(res) : res.status === s.expect;
-
     s.got.textContent = `${res.status === 0 ? "keine" : res.status} ${pass ? "✓" : "✗"}`;
     s.got.className = "r " + (pass ? "ok" : "bad");
     s.text.textContent = res.text || "(leer)";
@@ -1676,7 +1759,6 @@
     renderTestSummary();
   }
 
-  // "12 ✓ · 3 ✗ · 15/120 gelaufen" + Filter "nur fehlgeschlagene"
   function renderTestSummary() {
     const done = scenarios.filter((s) => s.passed !== undefined);
     const ok = done.filter((s) => s.passed).length;
@@ -1707,27 +1789,30 @@
   renderTestSummary();
 
   // ---------- Tabs, Schließen, Aktualisieren ----------
-
   function showTab(name) {
+    currentTab = name;
     for (const t of document.querySelectorAll(".tab")) t.classList.toggle("active", t.dataset.tab === name);
     $("historyPane").hidden = name !== "history";
     $("logPane").hidden = name !== "log";
-    if (name === "log" && $("logFollow").checked) $("log").scrollTop = $("log").scrollHeight;
+    $("rawPane").hidden = name !== "raw";
+    if (name === "log") run(loadLog);
   }
   for (const t of document.querySelectorAll(".tab")) t.onclick = () => showTab(t.dataset.tab);
   $("btnCloseDetail").onclick = () => select(null);
 
-  // Laden auf Knopfdruck; Auto-Refresh optional (jede Runde = 2 Requests mit Info-Zeilen im Server-Log)
   $("btnRefresh").onclick = () => run(refresh);
   let autoTimer = null;
   $("autoRefresh").onchange = () => {
+    localStorage.setItem("am.auto", $("autoRefresh").checked ? "1" : "");
     clearInterval(autoTimer);
     autoTimer = $("autoRefresh").checked
             ? setInterval(() => { if (!document.hidden) run(refresh); }, 10000)
             : null;
   };
+  $("autoRefresh").checked = localStorage.getItem("am.auto") === "1";
+  $("autoRefresh").onchange();
+  if (!hasClient()) setConnection(false, "keine Client-Daten");
   run(refresh);
 </script>
-
 </body>
 </html>

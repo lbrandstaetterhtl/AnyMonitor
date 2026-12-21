@@ -1,12 +1,13 @@
 ﻿use std::net::{IpAddr, Ipv4Addr};
 use chrono::Utc;
 use hmac::{Hmac, KeyInit, Mac};
+use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use uuid::Uuid;
 use crate::app_state::AppState;
 use crate::errors::Errors;
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Client {
     pub id: Uuid,
     pub name: String,

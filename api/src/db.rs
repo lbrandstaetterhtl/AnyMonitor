@@ -283,6 +283,22 @@ impl Db {
             Err(e) => Err(Errors::DBDeleteError {table: "clients".to_string(), e: e.to_string()})
         }
     }
+
+    pub async fn update_client(&self, client: Client) -> Result<(), Errors> {
+        let result = sqlx::query("UPDATE clients SET name = ?, platform = ?, version = ? WHERE id = ?")
+            .bind(client.name.to_string())
+            .bind(client.platform.to_string())
+            .bind(client.version.to_string())
+            .bind(client.id.to_string())
+            .execute(&self.pool)
+            .await;
+        
+        match result {
+            Ok(r) if r.rows_affected() == 0 => Err(Errors::ClientNotFound {id: client.id}),
+            Ok(_) => Ok(()),
+            Err(e) => Err(Errors::DBUpdateError {table: "clients".to_string(), value: "name, platform, version".to_string(), e: e.to_string()})
+        }
+    }
 }
 
 /// Check for UNIQUE constraint error:

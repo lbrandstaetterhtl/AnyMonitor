@@ -79,6 +79,9 @@ pub enum Errors {
     
     #[error("Blocked unauthorized request to '{path}' from '{ip}' | no api key")]
     NoApiKey {path: String, ip: IpAddr},
+
+    #[error("Blocked request to '{path}' from '{ip}' | client '{given}' is not allowed to access client '{target}'")]
+    Forbidden { ip: IpAddr, path: String, given: Uuid, target: Uuid },
 }
 
 impl Errors {
@@ -111,6 +114,7 @@ impl Errors {
             Errors::InvalidSignature {..} => StatusCode::UNAUTHORIZED,
             Errors::NoApiKey {..} => StatusCode::UNAUTHORIZED,
             Errors::InvalidApiKey {..} => StatusCode::UNAUTHORIZED,
+            Errors::Forbidden {..} => StatusCode::FORBIDDEN,
         }
     }
 

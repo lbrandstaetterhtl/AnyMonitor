@@ -157,7 +157,7 @@ impl AppState {
         self.db.delete_monitor(id).await.db_log_and_return(&self.logger)?;
 
         if entry.logging {
-            self.logger.monitor_log(&format!("monitor with id {} was stopped and removed", id), &entry.log_file, LoggerMode::Info);
+            self.logger.monitor_log(&format!("monitor with id '{}' was stopped and removed", id), &entry.log_file, LoggerMode::Info);
 
             match entry.strategy {
                 MonitorStrat::Heartbeat { mac } => {
@@ -217,7 +217,7 @@ impl AppState {
         }
 
         if entry.logging {
-            self.logger.monitor_log(&format!("monitor with id {} was paused", id), &entry.log_file, LoggerMode::Info);
+            self.logger.monitor_log(&format!("monitor with id '{}' was paused", id), &entry.log_file, LoggerMode::Info);
         }
 
         Ok(())
@@ -398,7 +398,10 @@ impl AppState {
         }
 
         match self.stop_monitor(id).await {
-            Ok(_) => Ok(()),
+            Ok(_) => {
+                self.logger.runtime_log(&format!("Successfully deleted agent with id '{}'", id), LoggerMode::Info);
+                Ok(())
+            },
             Err(e) => match e {
                 Errors::EntryNotFound {id: _} => Ok(()),
                 _ => Err(e)
@@ -446,8 +449,13 @@ impl AppState {
         )
     }
 
-    pub async fn register_client(&self, name: String, version: String, platform: String, ip: Ipv4Addr) -> Result<Uuid, Errors> {
-        let id = Uuid::new_v4();
+    pub fn get_client_index(&self, id: Uuid) -> Result<usize, Errors> {
+        self.clients.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?
+            .iter().position(|c| c.id == id).ok_or(Errors::ClientNotFound {id})
+    }
+
+    pub async fn register_client(&self, name: String, version: String, platform: String, ip: Ipv4Addr, id: Option<Uuid>) -> Result<Uuid, Errors> {
+        let id = if let Some(id) = id {id} else {Uuid::new_v4()};
         let client = Client {
             name,
             id,
@@ -460,8 +468,40 @@ impl AppState {
 
         self.clients.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?.push(client);
 
-        self.logger.runtime_log(&format!("registered client '{id}'", id=id), LoggerMode::Info);
+        self.logger.runtime_log(&format!("registered client '{}'", id), LoggerMode::Info);
 
         Ok(id)
+    }
+
+    pub async fn update_client(&self, client: Client) -> Result<(), Errors> {
+        let id = client.id;
+
+        self.db.update_client(client.clone()).await.db_log_and_return(&self.logger)?;
+
+        {
+            let index = self.get_client_index(id)?;
+            let mut clients = self.clients.lock().map_err(|e| Errors::Unknown { e: e.to_string() })?;
+            clients.remove(index);
+            clients.push(client);
+        }
+
+        self.logger.runtime_log(&format!("updated client '{}'", id), LoggerMode::Info);
+
+        Ok(())
+    }
+
+    pub async fn delete_client(&self, id: Uuid) -> Result<(), Errors> {
+
+        self.db.delete_client(id).await.db_log_and_return(&self.logger)?;
+
+        {
+            let index = self.get_client_index(id)?;
+            let mut clients = self.clients.lock().map_err(|e| Errors::Unknown { e: e.to_string() })?;
+            clients.remove(index);
+        }
+
+        self.logger.runtime_log(&format!("Successfully deleted client with id '{}'", id), LoggerMode::Info);
+
+        Ok(())
     }
 }

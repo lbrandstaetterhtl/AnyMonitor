@@ -118,3 +118,47 @@ pub struct ClientReq {
     pub version: String,
     pub platform: String
 }
+
+impl CheckReq for ClientReq {
+    fn check_req(&self) -> Result<(), Errors> {
+        if self.name.len() > 50 {
+            return Err(Errors::InvalidDataGiven)
+        }
+
+        if self.platform.len() > 12 {
+            return Err(Errors::InvalidDataGiven)
+        }
+
+        if self.version.len() > 10 {
+            return Err(Errors::InvalidDataGiven)
+        }
+
+        Ok(())
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct ClientUpdateReq {
+    pub id: Uuid,
+    pub name: String,
+    pub version: String,
+    pub platform: String
+}
+
+impl CheckReq for ClientUpdateReq {
+    fn check_req(&self) -> Result<(), Errors> {
+        if self.name.len() > 50 {
+            return Err(Errors::InvalidDataGiven)
+        }
+
+        if self.platform.len() > 12 {
+            return Err(Errors::InvalidDataGiven)
+        }
+
+        if self.version.len() > 10 {
+            return Err(Errors::InvalidDataGiven)
+        }
+
+        Ok(())
+    }
+}
