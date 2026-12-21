@@ -596,7 +596,7 @@ pub async fn register_client(State(state): State<AppState>, ConnectInfo(addr): C
         SocketAddr::V6(_) => return Err(Errors::Unknown {e: "invalid Ip address".to_string()})
     };
 
-    let id = state.register_client(name, version, platform, ip, None).await.runtime_log_and_return(&state.logger)?;
+    let id = state.register_client(name, version, platform, ip).await.runtime_log_and_return(&state.logger)?;
 
     let client = state.get_client_with_id(id).runtime_log_and_return(&state.logger)?;
 

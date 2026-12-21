@@ -459,14 +459,14 @@ impl AppState {
     }
 
     /// Register a new client:
-    /// 1. Use given id or create new UUID
+    /// 1. Create new UUID
     /// 2. Build Client
     /// 3. Insert client into DB (unique violation -> ClientAlreadyExists, other error -> db log + return)
     /// 4. Push client into clients
     /// 5. Log registration
     /// 6. Return id
-    pub async fn register_client(&self, name: String, version: String, platform: String, ip: Ipv4Addr, id: Option<Uuid>) -> Result<Uuid, Errors> {
-        let id = if let Some(id) = id {id} else {Uuid::new_v4()};
+    pub async fn register_client(&self, name: String, version: String, platform: String, ip: Ipv4Addr) -> Result<Uuid, Errors> {
+        let id = Uuid::new_v4();
         let client = Client {
             name,
             id,
