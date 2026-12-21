@@ -143,6 +143,13 @@ impl Db {
         Ok(agents)
     }
 
+    /// Load all clients:
+    /// 1. Select all rows (error -> DBLoadTableError)
+    /// 2. Per row: parse id and ip as Ipv4Addr (error -> DBLoadRowError with row index)
+    ///    (row.get panics on wrong column type)
+    /// 3. Build Client
+    /// 4. Push into list
+    /// 5. Return list
     pub async fn load_clients(&self) -> Result<Vec<Client>, Errors> {
         let rows = sqlx::query("SELECT id, name, ip, platform, version FROM clients")
             .fetch_all(&self.pool).await.map_err(|e| Errors::DBLoadTableError {table: "clients".to_string(), e: e.to_string()})?;
@@ -217,6 +224,9 @@ impl Db {
         }
     }
 
+    /// Insert client:
+    /// 1. INSERT id, name, ip, platform, version
+    /// 2. Unique violation (id or ip exists) -> ClientAlreadyExists, other error -> DBInsertError
     pub async fn insert_client(&self, client: Client) -> Result<(), Errors> {
         let result = sqlx::query("Insert into clients (id, name, ip, platform, version) VALUES (?, ?, ?, ?, ?)")
         .bind(client.id.to_string())
@@ -274,6 +284,9 @@ impl Db {
         }
     }
 
+    /// Delete client:
+    /// 1. DELETE by id (no row -> still Ok)
+    /// 2. Error -> DBDeleteError
     pub async fn delete_client(&self, id: Uuid) -> Result<(), Errors> {
         match sqlx::query("DELETE FROM clients WHERE id = ?")
             .bind(id.to_string())
@@ -284,6 +297,10 @@ impl Db {
         }
     }
 
+    /// Update client:
+    /// 1. UPDATE name, platform, version by id (ip and id stay unchanged)
+    /// 2. No row affected -> ClientNotFound
+    /// 3. Error -> DBUpdateError
     pub async fn update_client(&self, client: Client) -> Result<(), Errors> {
         let result = sqlx::query("UPDATE clients SET name = ?, platform = ?, version = ? WHERE id = ?")
             .bind(client.name.to_string())
@@ -292,7 +309,7 @@ impl Db {
             .bind(client.id.to_string())
             .execute(&self.pool)
             .await;
-        
+
         match result {
             Ok(r) if r.rows_affected() == 0 => Err(Errors::ClientNotFound {id: client.id}),
             Ok(_) => Ok(()),

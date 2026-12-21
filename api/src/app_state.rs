@@ -449,11 +449,22 @@ impl AppState {
         )
     }
 
+    /// Get index of a client in clients:
+    /// 1. Lock clients
+    /// 2. Find position by id (none -> ClientNotFound)
+    /// 3. Return index (lock is released afterwards -> don't call while holding the clients lock)
     pub fn get_client_index(&self, id: Uuid) -> Result<usize, Errors> {
         self.clients.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?
             .iter().position(|c| c.id == id).ok_or(Errors::ClientNotFound {id})
     }
 
+    /// Register a new client:
+    /// 1. Use given id or create new UUID
+    /// 2. Build Client
+    /// 3. Insert client into DB (unique violation -> ClientAlreadyExists, other error -> db log + return)
+    /// 4. Push client into clients
+    /// 5. Log registration
+    /// 6. Return id
     pub async fn register_client(&self, name: String, version: String, platform: String, ip: Ipv4Addr, id: Option<Uuid>) -> Result<Uuid, Errors> {
         let id = if let Some(id) = id {id} else {Uuid::new_v4()};
         let client = Client {
@@ -473,6 +484,11 @@ impl AppState {
         Ok(id)
     }
 
+    /// Update a client:
+    /// 1. Update client in DB (no row -> ClientNotFound, other error -> db log + return)
+    /// 2. Get index of client (none -> ClientNotFound)
+    /// 3. Lock clients, replace old client with new one
+    /// 4. Log update
     pub async fn update_client(&self, client: Client) -> Result<(), Errors> {
         let id = client.id;
 
@@ -490,6 +506,11 @@ impl AppState {
         Ok(())
     }
 
+    /// Delete a client:
+    /// 1. Delete client from DB (no row -> still Ok, error -> db log + return)
+    /// 2. Get index of client (none -> ClientNotFound)
+    /// 3. Lock clients, remove client
+    /// 4. Log deletion
     pub async fn delete_client(&self, id: Uuid) -> Result<(), Errors> {
 
         self.db.delete_client(id).await.db_log_and_return(&self.logger)?;
