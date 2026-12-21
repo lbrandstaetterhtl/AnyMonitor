@@ -21,7 +21,7 @@ pub trait CheckReq {
 }
 
 impl CheckReq for MonitorReq {
-    /// Validate monitor request:
+    /// Validate start monitor request:
     /// 1. timeout_ms must be 100..=15000
     /// 2. interval_sec must be 5..=3600
     /// 3. Heartbeat: mac must have 12 hex digits after normalizing
@@ -52,7 +52,7 @@ pub struct AgentReq {
 }
 
 impl CheckReq for AgentReq {
-    /// Validate agent request:
+    /// Validate register agent request:
     /// 1. hostname max. 50 bytes
     /// 2. mac must have 12 hex digits after normalizing
     ///    (ip_address is not checked)
@@ -120,6 +120,11 @@ pub struct ClientReq {
 }
 
 impl CheckReq for ClientReq {
+
+    /// Validate register client request:
+    /// 1. name max. 50 bytes
+    /// 2. platform max. 12 bytes
+    /// 3. version max. 10 bytes
     fn check_req(&self) -> Result<(), Errors> {
         if self.name.len() > 50 {
             return Err(Errors::InvalidDataGiven)
@@ -146,6 +151,11 @@ pub struct ClientUpdateReq {
 }
 
 impl CheckReq for ClientUpdateReq {
+
+    /// Validate update client request:
+    /// 1. name max. 50 bytes
+    /// 2. platform max. 12 bytes
+    /// 3. version max. 10 bytes
     fn check_req(&self) -> Result<(), Errors> {
         if self.name.len() > 50 {
             return Err(Errors::InvalidDataGiven)
