@@ -60,6 +60,111 @@ struct _SMBiosParsedData
     size_t tpm_count;
     TPMInfo* tpm_infos;
 
+    size_t memory_controller_count;
+    MemoryControllerInfo* memory_controller_infos;
+
+    size_t memory_module_count;
+    MemoryModuleInfo* memory_module_infos;
+
+    size_t port_connector_count;
+    PortConnectorInfo* port_connector_infos;
+
+    size_t system_slot_count;
+    SystemSlotInfo* system_slot_infos;
+
+    size_t onboard_device_count;
+    OnboardDeviceInfo* onboard_device_infos;
+
+    size_t oem_strings_count;
+    OEMStringsInfo* oem_strings_infos;
+
+    size_t system_config_count;
+    SystemConfigInfo* system_config_infos;
+
+    size_t firmware_language_count;
+    FirmwareLanguageInfo* firmware_language_infos;
+
+    size_t group_associations_count;
+    GroupAssociationsInfo* group_associations_infos;
+
+    size_t event_log_count;
+    EventLogInfo* event_log_infos;
+
+    size_t memory_array_count;
+    MemoryArrayInfo* memory_array_infos;
+
+    size_t memory_error_32_count;
+    MemoryError32Info* memory_error_32_infos;
+
+    size_t memory_array_mapped_address_count;
+    MemoryArrayMappedAddressInfo* memory_array_mapped_address_infos;
+
+    size_t memory_device_mapped_address_count;
+    MemoryDeviceMappedAddressInfo* memory_device_mapped_address_infos;
+
+    size_t pointing_device_count;
+    PointingDeviceInfo* pointing_device_infos;
+
+    size_t battery_count;
+    BatteryInfo* battery_infos;
+
+    SystemResetInfo* system_reset_info;
+
+    HardwareSecurityInfo* hardware_security_info;
+
+    SystemPowerControlsInfo* system_power_controls_info;
+
+    size_t voltage_probe_count;
+    VoltageProbeInfo* voltage_probe_infos;
+
+    size_t temperature_probe_count;
+    TemperatureProbeInfo* temperature_probe_infos;
+
+    size_t current_probe_count;
+    CurrentProbeInfo* current_probe_infos;
+
+    size_t cooling_device_count;
+    CoolingDeviceInfo* cooling_device_infos;
+
+    size_t remote_access_count;
+    RemoteAccessInfo* remote_access_infos;
+
+    SystemBootInfo* system_boot_info;
+
+    size_t memory_error_64_count;
+    MemoryError64Info* memory_error_64_infos;
+
+    size_t management_device_count;
+    ManagementDeviceInfo* management_device_infos;
+
+    size_t management_device_component_count;
+    ManagementDeviceComponentInfo* management_device_component_infos;
+
+    size_t management_device_threshold_count;
+    ManagementDeviceThresholdInfo* management_device_threshold_infos;
+
+    size_t memory_channel_count;
+    MemoryChannelInfo* memory_channel_infos;
+
+    size_t ipmi_device_count;
+    IPMIDeviceInfo* ipmi_device_infos;
+
+    size_t power_supply_count;
+    PowerSupplyInfo* power_supply_infos;
+
+    size_t additional_information_count;
+    AdditionalInformationInfo* additional_information_infos;
+
+    size_t onboard_device_extended_count;
+    OnboardDeviceExtendedInfo* onboard_device_extended_infos;
+
+    size_t firmware_inventory_count;
+    FirmwareInventoryInfo* firmware_inventory_infos;
+
+    size_t string_property_count;
+    StringPropertyInfo* string_property_infos;
+
+
 };
 
 typedef struct _SMBiosParsedData SMBiosParsedData;

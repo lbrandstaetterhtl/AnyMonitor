@@ -52,6 +52,43 @@ RAMInfo SMBIOS_get_ram_info(SMBiosData* bios_data, SMBIOS_Struct_MemoryDeviceRaw
 TPMInfo SMBIOS_get_tpm_info(SMBiosData* bios_data, SMBIOS_Struct_TPMRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
 
 
+MemoryControllerInfo SMBIOS_get_memory_controller_info(SMBiosData* bios_data, SMBIOS_Struct_MemoryControllerRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+MemoryModuleInfo SMBIOS_get_memory_module_info(SMBiosData* bios_data, SMBIOS_Struct_MemoryModuleRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+PortConnectorInfo SMBIOS_get_port_connector_info(SMBiosData* bios_data, SMBIOS_Struct_PortConnectorRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+SystemSlotInfo SMBIOS_get_system_slot_info(SMBiosData* bios_data, SMBIOS_Struct_SystemSlotRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+OnboardDeviceInfo SMBIOS_get_onboard_device_info(SMBiosData* bios_data, SMBIOS_Struct_OnboardDeviceRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+OEMStringsInfo SMBIOS_get_oem_strings_info(SMBiosData* bios_data, SMBIOS_Struct_OEMStringsRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+SystemConfigInfo SMBIOS_get_system_config_info(SMBiosData* bios_data, SMBIOS_Struct_SystemConfigRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+FirmwareLanguageInfo SMBIOS_get_firmware_language_info(SMBiosData* bios_data, SMBIOS_Struct_FirmwareLanguageRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+GroupAssociationsInfo SMBIOS_get_group_associations_info(SMBiosData* bios_data, SMBIOS_Struct_GroupAssociationsRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+EventLogInfo SMBIOS_get_event_log_info(SMBiosData* bios_data, SMBIOS_Struct_EventLogRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+MemoryArrayInfo SMBIOS_get_memory_array_info(SMBiosData* bios_data, SMBIOS_Struct_MemoryArrayRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+MemoryError32Info SMBIOS_get_memory_error_32_info(SMBiosData* bios_data, SMBIOS_Struct_MemoryError32Raw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+MemoryArrayMappedAddressInfo SMBIOS_get_memory_array_mapped_address_info(SMBiosData* bios_data, SMBIOS_Struct_MemoryArrayMappedAddressRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+MemoryDeviceMappedAddressInfo SMBIOS_get_memory_device_mapped_address_info(SMBiosData* bios_data, SMBIOS_Struct_MemoryDeviceMappedAddressRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+PointingDeviceInfo SMBIOS_get_pointing_device_info(SMBiosData* bios_data, SMBIOS_Struct_PointingDeviceRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+BatteryInfo SMBIOS_get_battery_info(SMBiosData* bios_data, SMBIOS_Struct_BatteryRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+SystemResetInfo SMBIOS_get_system_reset_info(SMBiosData* bios_data, SMBIOS_Struct_SystemResetRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+HardwareSecurityInfo SMBIOS_get_hardware_security_info(SMBiosData* bios_data, SMBIOS_Struct_HardwareSecurityRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+SystemPowerControlsInfo SMBIOS_get_system_power_controls_info(SMBiosData* bios_data, SMBIOS_Struct_SystemPowerControlsRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+VoltageProbeInfo SMBIOS_get_voltage_probe_info(SMBiosData* bios_data, SMBIOS_Struct_VoltageProbeRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+TemperatureProbeInfo SMBIOS_get_temperature_probe_info(SMBiosData* bios_data, SMBIOS_Struct_TemperatureProbeRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+CurrentProbeInfo SMBIOS_get_current_probe_info(SMBiosData* bios_data, SMBIOS_Struct_CurrentProbeRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+CoolingDeviceInfo SMBIOS_get_cooling_device_info(SMBiosData* bios_data, SMBIOS_Struct_CoolingDeviceRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+RemoteAccessInfo SMBIOS_get_remote_access_info(SMBiosData* bios_data, SMBIOS_Struct_RemoteAccessRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+SystemBootInfo SMBIOS_get_system_boot_info(SMBiosData* bios_data, SMBIOS_Struct_SystemBootRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+MemoryError64Info SMBIOS_get_memory_error_64_info(SMBiosData* bios_data, SMBIOS_Struct_MemoryError64Raw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+ManagementDeviceInfo SMBIOS_get_management_device_info(SMBiosData* bios_data, SMBIOS_Struct_ManagementDeviceRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+ManagementDeviceComponentInfo SMBIOS_get_management_device_component_info(SMBiosData* bios_data, SMBIOS_Struct_ManagementDeviceComponentRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+ManagementDeviceThresholdInfo SMBIOS_get_management_device_threshold_info(SMBiosData* bios_data, SMBIOS_Struct_ManagementDeviceThresholdRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+MemoryChannelInfo SMBIOS_get_memory_channel_info(SMBiosData* bios_data, SMBIOS_Struct_MemoryChannelRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+IPMIDeviceInfo SMBIOS_get_ipmi_device_info(SMBiosData* bios_data, SMBIOS_Struct_IPMIDeviceRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+PowerSupplyInfo SMBIOS_get_power_supply_info(SMBiosData* bios_data, SMBIOS_Struct_PowerSupplyRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+AdditionalInformationInfo SMBIOS_get_additional_information_info(SMBiosData* bios_data, SMBIOS_Struct_AdditionalInformationRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+OnboardDeviceExtendedInfo SMBIOS_get_onboard_device_extended_info(SMBiosData* bios_data, SMBIOS_Struct_OnboardDeviceExtendedRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+FirmwareInventoryInfo SMBIOS_get_firmware_inventory_info(SMBiosData* bios_data, SMBIOS_Struct_FirmwareInventoryRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+StringPropertyInfo SMBIOS_get_string_property_info(SMBiosData* bios_data, SMBIOS_Struct_StringPropertyRaw* raw_info, SMBiosStringArea* string_area, SMBiosDataDetailLevel detail_level);
+
 //All values of the SMBiosHeader Type field mapping of the SMBIOS 3.10 standard
 typedef enum
 {

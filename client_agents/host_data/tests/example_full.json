@@ -14,9 +14,45 @@
                 2,
                 3,
                 4,
+                5,
+                6,
                 7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
                 17,
-                43
+                18,
+                19,
+                20,
+                21,
+                22,
+                23,
+                24,
+                25,
+                26,
+                27,
+                28,
+                29,
+                30,
+                32,
+                33,
+                34,
+                35,
+                36,
+                37,
+                38,
+                39,
+                40,
+                41,
+                43,
+                45,
+                46
             ]
         },
         "value_definitions": {
@@ -252,6 +288,741 @@
                 "handle": 17152,
                 "characteristics": "0x8000000000000008",
                 "oem_defined": 0
+            }
+        }
+    ],
+    "legacy_memory_controllers": [
+        {
+            "default": {
+                "error_detecting_method": 0,
+                "memory_slot_count": 1,
+                "maximum_module_size_bytes": 33554432
+            },
+            "detailed": {
+                "error_correcting_capability": 0,
+                "supported_interleave": 0,
+                "current_interleave": 0,
+                "memory_module_voltage": 0
+            },
+            "full": {
+                "handle": 1280,
+                "maximum_memory_module_size_exponent": 5,
+                "supported_speeds": 0,
+                "supported_memory_types": 0,
+                "memory_module_handles": [
+                    1536
+                ],
+                "enabled_error_correcting_capability": 4
+            }
+        }
+    ],
+    "legacy_memory_modules": [
+        {
+            "default": {
+                "socket_designation": "SIMM0",
+                "current_speed_ns": 70,
+                "installed_size_raw": 5,
+                "installed_size_bytes": 33554432
+            },
+            "detailed": {
+                "bank_connections_raw": 0,
+                "enabled_size_raw": 126,
+                "enabled_size_bytes": 0
+            },
+            "full": {
+                "handle": 1536,
+                "current_memory_type": 0,
+                "error_status": 0
+            }
+        }
+    ],
+    "port_connectors": [
+        {
+            "default": {
+                "internal_reference_designator": "Internal",
+                "external_reference_designator": "USB",
+                "port_type": 16
+            },
+            "detailed": {
+                "internal_connector_type": 12,
+                "external_connector_type": 18
+            },
+            "full": {
+                "handle": 2048
+            }
+        }
+    ],
+    "system_slots": [
+        {
+            "default": {
+                "slot_designation": "PCIe",
+                "slot_type": 165,
+                "slot_data_bus_width": 13,
+                "current_usage": 3
+            },
+            "detailed": {
+                "slot_length": 0,
+                "slot_id": 3,
+                "segment_group": 1,
+                "bus_number": 2,
+                "data_bus_width": 8
+            },
+            "full": {
+                "handle": 2304,
+                "slot_characteristics_1": 0,
+                "slot_characteristics_2": 0,
+                "device_function_raw": 24,
+                "peer_group_count": 1,
+                "peer_groups": [
+                    {
+                        "segment_group": 2,
+                        "bus_number": 3,
+                        "device_function_raw": 32,
+                        "data_bus_width": 4
+                    }
+                ],
+                "slot_information": 4,
+                "slot_physical_width": 13,
+                "slot_pitch_hundredth_mm": 1250,
+                "slot_height": 4
+            }
+        }
+    ],
+    "legacy_onboard_devices": [
+        {
+            "default": {
+                "device_count": 2
+            },
+            "detailed": {
+                "devices": [
+                    {
+                        "device_type": 5,
+                        "enabled": 1,
+                        "description": "LAN"
+                    },
+                    {
+                        "device_type": 7,
+                        "enabled": 0,
+                        "description": "Sound"
+                    }
+                ]
+            },
+            "full": {
+                "handle": 2560
+            }
+        }
+    ],
+    "oem_strings": [
+        {
+            "default": {
+                "string_count": 2
+            },
+            "detailed": {
+                "strings": [
+                    "OEM 1",
+                    "OEM 2"
+                ]
+            },
+            "full": {
+                "handle": 2816
+            }
+        }
+    ],
+    "system_configuration_options": [
+        {
+            "default": {
+                "string_count": 1
+            },
+            "detailed": {
+                "strings": [
+                    "Option"
+                ]
+            },
+            "full": {
+                "handle": 3072
+            }
+        }
+    ],
+    "firmware_languages": [
+        {
+            "default": {
+                "installable_languages": 2,
+                "current_language": "deAT"
+            },
+            "detailed": {
+                "strings": [
+                    "enUS",
+                    "deAT"
+                ]
+            },
+            "full": {
+                "handle": 3328,
+                "flags": 1
+            }
+        }
+    ],
+    "group_associations": [
+        {
+            "default": {
+                "group_name": "Group"
+            },
+            "detailed": {
+                "formatted_length": 11
+            },
+            "full": {
+                "handle": 3584,
+                "item_count": 2,
+                "items": [
+                    {
+                        "type": 4,
+                        "handle": 1024
+                    },
+                    {
+                        "type": 17,
+                        "handle": 4352
+                    }
+                ]
+            }
+        }
+    ],
+    "system_event_logs": [
+        {
+            "default": {
+                "log_area_length_bytes": 256,
+                "log_status_raw": 1
+            },
+            "detailed": {
+                "log_header_start_offset": 0,
+                "log_data_start_offset": 0,
+                "access_method": 3,
+                "log_header_format": 1
+            },
+            "full": {
+                "handle": 3840,
+                "log_change_token": 0,
+                "access_method_address_raw": 4660,
+                "descriptor_count": 2,
+                "descriptor_length": 2,
+                "descriptors": [
+                    {
+                        "event_log_type": 1,
+                        "variable_data_format_type": 2,
+                        "raw_bytes": [
+                            1,
+                            2
+                        ]
+                    },
+                    {
+                        "event_log_type": 3,
+                        "variable_data_format_type": 4,
+                        "raw_bytes": [
+                            3,
+                            4
+                        ]
+                    }
+                ]
+            }
+        }
+    ],
+    "physical_memory_arrays": [
+        {
+            "default": {
+                "location": 3,
+                "use": 3,
+                "memory_error_correction": 5,
+                "number_of_memory_devices": 4,
+                "maximum_capacity_bytes": 137438953472
+            },
+            "detailed": {
+                "formatted_length": 23
+            },
+            "full": {
+                "handle": 4096,
+                "memory_error_information_handle": 0
+            }
+        }
+    ],
+    "memory_errors_32": [
+        {
+            "default": {
+                "error_type": 3,
+                "error_granularity": -1,
+                "error_operation": 3
+            },
+            "detailed": {
+                "memory_array_error_address_bytes": -1,
+                "device_error_address_bytes": 305419896,
+                "error_resolution_bytes": 4096
+            },
+            "full": {
+                "handle": 4608,
+                "vendor_syndrome": -1
+            }
+        }
+    ],
+    "memory_array_mapped_addresses": [
+        {
+            "default": {
+                "memory_array_handle": 4096,
+                "starting_address_bytes": 4294967296,
+                "ending_address_bytes": 8589934591
+            },
+            "detailed": {
+                "partition_width": 2
+            },
+            "full": {
+                "handle": 4864
+            }
+        }
+    ],
+    "memory_device_mapped_addresses": [
+        {
+            "default": {
+                "memory_device_handle": 4352,
+                "starting_address_bytes": 1024,
+                "ending_address_bytes": 1048575
+            },
+            "detailed": {
+                "memory_array_mapped_address_handle": 4864,
+                "partition_row_position": 1,
+                "interleave_position": -1,
+                "interleaved_data_depth": 1
+            },
+            "full": {
+                "handle": 5120
+            }
+        }
+    ],
+    "pointing_devices": [
+        {
+            "default": {
+                "device_type": 7,
+                "number_of_buttons": 3
+            },
+            "detailed": {
+                "interface_type": 162
+            },
+            "full": {
+                "handle": 5376
+            }
+        }
+    ],
+    "batteries": [
+        {
+            "default": {
+                "location": "Internal",
+                "manufacturer": "Maker",
+                "device_name": "Battery",
+                "device_chemistry": 6,
+                "design_voltage_mv": 11400,
+                "design_capacity_mwh": 50000
+            },
+            "detailed": {
+                "manufacture_date": null,
+                "serial_number": null,
+                "sbds_version_number": null,
+                "maximum_error_percent": -1,
+                "sbds_device_chemistry": null
+            },
+            "full": {
+                "handle": 5632,
+                "sbds_serial_number_raw": 0,
+                "sbds_manufacture_date_raw": 0,
+                "design_capacity_multiplier": 10,
+                "oem_specific": 0
+            }
+        }
+    ],
+    "system_reset": {
+        "default": {
+            "reset_count": -1,
+            "automatic_reset_enabled": 1
+        },
+        "detailed": {
+            "reset_limit": 3,
+            "timer_interval_minutes": 10,
+            "timeout_minutes": 2,
+            "watchdog_present": 1,
+            "boot_option": 1,
+            "boot_option_on_limit": 1
+        },
+        "full": {
+            "handle": 5888,
+            "capabilities": 43
+        }
+    },
+    "hardware_security": {
+        "default": {
+            "power_on_password_status": -1,
+            "keyboard_password_status": 1
+        },
+        "detailed": {
+            "administrator_password_status": 0,
+            "front_panel_reset_status": 2
+        },
+        "full": {
+            "handle": 6144,
+            "hardware_security_settings": 210
+        }
+    },
+    "system_power_controls": {
+        "default": {
+            "next_power_on_month_bcd": 18,
+            "next_power_on_day_bcd": 33
+        },
+        "detailed": {
+            "next_power_on_hour_bcd": 35,
+            "next_power_on_minute_bcd": 21,
+            "next_power_on_second_bcd": 0
+        },
+        "full": {
+            "handle": 6400
+        }
+    },
+    "voltage_probes": [
+        {
+            "default": {
+                "description": "Voltage",
+                "nominal_value_mv": 1200,
+                "location": 7,
+                "status": 3
+            },
+            "detailed": {
+                "maximum_value_mv": 1500,
+                "minimum_value_mv": 900,
+                "resolution_tenth_mv": 10,
+                "tolerance_mv": 5
+            },
+            "full": {
+                "handle": 6656,
+                "location_and_status": 103,
+                "accuracy_hundredth_percent": 20,
+                "oem_defined": 0
+            }
+        }
+    ],
+    "temperature_probes": [
+        {
+            "default": {
+                "description": "CPU",
+                "nominal_value_tenth_c_raw": 425,
+                "location": 3,
+                "status": 3
+            },
+            "detailed": {
+                "maximum_value_tenth_c_raw": 900,
+                "minimum_value_tenth_c_raw": -1,
+                "resolution_millidegree_c": 100,
+                "tolerance_tenth_c_raw": 0
+            },
+            "full": {
+                "handle": 7168,
+                "location_and_status": 99,
+                "accuracy_hundredth_percent": 0,
+                "oem_defined": 0
+            }
+        }
+    ],
+    "current_probes": [
+        {
+            "default": {
+                "description": "Current",
+                "nominal_value_ma": -2,
+                "location": 3,
+                "status": 3
+            },
+            "detailed": {
+                "maximum_value_ma": 3000,
+                "minimum_value_ma": 0,
+                "resolution_tenth_ma": 0,
+                "tolerance_ma": 0
+            },
+            "full": {
+                "handle": 7424,
+                "location_and_status": 99,
+                "accuracy_hundredth_percent": 0,
+                "oem_defined": 0
+            }
+        }
+    ],
+    "cooling_devices": [
+        {
+            "default": {
+                "nominal_speed_rpm": 1500,
+                "description": "Fan",
+                "device_type": 3,
+                "status": 3
+            },
+            "detailed": {
+                "temperature_probe_handle": 7168,
+                "cooling_unit_group": 1
+            },
+            "full": {
+                "handle": 6912,
+                "device_type_and_status": 99,
+                "oem_defined": 0
+            }
+        }
+    ],
+    "remote_access": [
+        {
+            "default": {
+                "manufacturer": "Remote",
+                "inbound_enabled": 1
+            },
+            "detailed": {
+                "outbound_enabled": 1
+            },
+            "full": {
+                "handle": 7680,
+                "connections": 3
+            }
+        }
+    ],
+    "system_boot": {
+        "default": {
+            "boot_status": 128
+        },
+        "detailed": {
+            "additional_data_length": 2,
+            "additional_data": [
+                171,
+                205
+            ]
+        },
+        "full": {
+            "handle": 8192
+        }
+    },
+    "memory_errors_64": [
+        {
+            "default": {
+                "error_type": 3,
+                "error_granularity": 0,
+                "error_operation": 0
+            },
+            "detailed": {
+                "memory_array_error_address_bytes": -1,
+                "device_error_address_bytes": -3,
+                "error_resolution_bytes": -1
+            },
+            "full": {
+                "handle": 8448,
+                "vendor_syndrome": -1
+            }
+        }
+    ],
+    "management_devices": [
+        {
+            "default": {
+                "description": "Controller",
+                "device_type": 3
+            },
+            "detailed": {
+                "address": 305419896,
+                "address_type": 3
+            },
+            "full": {
+                "handle": 8704
+            }
+        }
+    ],
+    "management_device_components": [
+        {
+            "default": {
+                "description": "Thermal",
+                "management_device_handle": 8704
+            },
+            "detailed": {
+                "component_handle": 7168,
+                "threshold_handle": 9216
+            },
+            "full": {
+                "handle": 8960
+            }
+        }
+    ],
+    "management_device_thresholds": [
+        {
+            "default": {
+                "lower_non_critical_raw": -1,
+                "upper_non_critical_raw": 500
+            },
+            "detailed": {
+                "lower_critical_raw": 100,
+                "upper_critical_raw": 600
+            },
+            "full": {
+                "handle": 9216,
+                "lower_non_recoverable_raw": 0,
+                "upper_non_recoverable_raw": 700
+            }
+        }
+    ],
+    "memory_channels": [
+        {
+            "default": {
+                "channel_type": 3,
+                "maximum_channel_load": 8
+            },
+            "detailed": {
+                "memory_device_count": 2
+            },
+            "full": {
+                "handle": 9472,
+                "devices": [
+                    {
+                        "load": 4,
+                        "handle": 4352
+                    },
+                    {
+                        "load": 4,
+                        "handle": 4353
+                    }
+                ]
+            }
+        }
+    ],
+    "ipmi_devices": [
+        {
+            "default": {
+                "interface_type": 1,
+                "ipmi_spec_revision_raw": 32,
+                "ipmi_spec_major": 2
+            },
+            "detailed": {
+                "i2c_slave_address_raw": 66,
+                "nv_storage_device_address": -1,
+                "interrupt_number": 9,
+                "ipmi_spec_minor": 0
+            },
+            "full": {
+                "handle": 9728,
+                "base_address_raw": "0xfedcba9876543210",
+                "base_address_modifier_interrupt_info": 1
+            }
+        }
+    ],
+    "power_supplies": [
+        {
+            "default": {
+                "location": "Location",
+                "device_name": "PSU",
+                "manufacturer": "Manufacturer",
+                "model_part_number": null,
+                "max_power_capacity_w": 750,
+                "present": 1,
+                "status": 3
+            },
+            "detailed": {
+                "power_unit_group": 0,
+                "serial_number": null,
+                "asset_tag": null,
+                "revision_level": null,
+                "hot_replaceable": 0,
+                "unplugged": 0,
+                "input_voltage_range_switch": 0,
+                "power_supply_type": 5
+            },
+            "full": {
+                "handle": 9984,
+                "power_supply_characteristics": 5506,
+                "input_voltage_probe_handle": 6656,
+                "cooling_device_handle": 6912,
+                "input_current_probe_handle": 7424
+            }
+        }
+    ],
+    "additional_information": [
+        {
+            "default": {
+                "entry_count": 2
+            },
+            "detailed": {
+                "entries": [
+                    {
+                        "entry_length": 6,
+                        "referenced_handle": 1024,
+                        "referenced_offset": 6,
+                        "description": "Extra CPU",
+                        "value_bytes": [
+                            170
+                        ]
+                    },
+                    {
+                        "entry_length": 7,
+                        "referenced_handle": 4352,
+                        "referenced_offset": 18,
+                        "description": "Extra RAM",
+                        "value_bytes": [
+                            52,
+                            18
+                        ]
+                    }
+                ]
+            },
+            "full": {
+                "handle": 10240
+            }
+        }
+    ],
+    "onboard_devices": [
+        {
+            "default": {
+                "reference_designation": "LAN",
+                "device_type": 5,
+                "enabled": 1
+            },
+            "detailed": {
+                "device_type_instance": 1,
+                "segment_group": 2,
+                "bus_number": 3
+            },
+            "full": {
+                "handle": 10496,
+                "device_type_raw": 133,
+                "device_function_raw": 24
+            }
+        }
+    ],
+    "firmware_inventory": [
+        {
+            "default": {
+                "component_name": "Firmware",
+                "firmware_version": "1.2",
+                "manufacturer": "Maker",
+                "state": 4
+            },
+            "detailed": {
+                "version_format": 0,
+                "firmware_id": null,
+                "firmware_id_format": 0,
+                "release_date": null,
+                "lowest_supported_version": null,
+                "image_size_bytes": 1048576
+            },
+            "full": {
+                "handle": 11520,
+                "characteristics": 3,
+                "associated_component_count": 2,
+                "associated_component_handles": [
+                    1024,
+                    17152
+                ]
+            }
+        }
+    ],
+    "string_properties": [
+        {
+            "default": {
+                "property_id": 1,
+                "property_value": "Path"
+            },
+            "detailed": {
+                "parent_handle": 2304
+            },
+            "full": {
+                "handle": 11776
             }
         }
     ],
