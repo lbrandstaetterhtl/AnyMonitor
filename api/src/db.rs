@@ -23,7 +23,8 @@ impl Db {
     /// 2. Create pool (max. 4 connections)
     /// 3. Create table agents if it doesn't exist
     /// 4. Create table monitors if it doesn't exist
-    /// 5. Return Db
+    /// 5. Create table clients if it doesn't exist
+    /// 6. Return Db
     pub async fn open(path: &PathBuf) -> Result<Self, sqlx::Error> {
         let options = SqliteConnectOptions::new()
             .filename(path)
