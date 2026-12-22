@@ -38,6 +38,17 @@ impl StratToLoop for MonitorStrat {
     }
 }
 
+impl MonitorStrat {
+    pub fn to_simple_string(&self) -> String {
+        match self {
+            MonitorStrat::Icmp {..} => "Icmp".to_string(),
+            MonitorStrat::Tcp {..} => "Tcp".to_string(),
+            MonitorStrat::Heartbeat {..} => "Heartbeat".to_string(),
+            MonitorStrat::Http {..} => "Http".to_string()
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct MonitorEntry {
     pub ip_requester: Ipv4Addr,

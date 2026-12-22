@@ -23,7 +23,8 @@ async fn root(State(_): State<AppState>, ConnectInfo(_): ConnectInfo<SocketAddr>
 /// Build router:
 /// 1. Monitor routes under /monitor
 /// 2. Agent routes under /agent
-/// 3. Add /, /status, /ui
+/// 3. Client routes under /client
+/// 4. Add /, /status, /ui
 ///    (state and access-log middleware are added in main)
 pub fn get_router() -> Router<AppState> {
     let monitor_routes = Router::new()
@@ -65,11 +66,7 @@ pub fn get_router() -> Router<AppState> {
 /// 6. Count running loops, agents, monitor entries
 /// 7. Return StatusResponse
 async fn status(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri) -> Result<Json<Value>, Errors> {
-    let client_id_str = headers.get("x-client-id").and_then(|id| id.to_str().ok()).unwrap_or_else(|| "");
-
-    let client_id = Uuid::parse_str(client_id_str)
-        .map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path: uri.path().to_string()})
-        .runtime_log_and_return(&state.logger)?;
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
 
     require_token(&headers, &state, addr, uri.path(), client_id, method.as_str().to_string(), Signature::Client)
         .runtime_log_and_return(&state.logger)?;
@@ -126,11 +123,7 @@ async fn status(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(a
 /// 5. Log start
 /// 6. Return id
 async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri, Json(req): Json<MonitorReq>) -> Result<Json<Value>, Errors> {
-    let client_id_str = headers.get("x-client-id").and_then(|id| id.to_str().ok()).unwrap_or_else(|| "");
-
-    let client_id = Uuid::parse_str(client_id_str)
-        .map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path: uri.path().to_string()})
-        .runtime_log_and_return(&state.logger)?;
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
 
     require_token(&headers, &state, addr, uri.path(), client_id, method.as_str().to_string(), Signature::Client)
         .runtime_log_and_return(&state.logger)?;
@@ -144,7 +137,7 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
 
     let requester_ipv4 = match addr.ip() {
         IpAddr::V4(ip) => ip,
-        IpAddr::V6(_) => return Err(Errors::InvalidDataGiven)
+        IpAddr::V6(_) => return Err(Errors::InvalidIpFormat)
     };
 
     let id = state.start_monitor(requester_ipv4, interval, timeout, logging, strat).await
@@ -160,11 +153,7 @@ async fn monitor(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(
 /// 2. Get entry (none -> EntryNotFound)
 /// 3. Return {"history": [...]}
 async fn get_entry_history(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
-    let client_id_str = headers.get("x-client-id").and_then(|id| id.to_str().ok()).unwrap_or_else(|| "");
-
-    let client_id = Uuid::parse_str(client_id_str)
-        .map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path: uri.path().to_string()})
-        .runtime_log_and_return(&state.logger)?;
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
 
     require_token(&headers, &state, addr, uri.path(), client_id, method.as_str().to_string(), Signature::Client)
         .runtime_log_and_return(&state.logger)?;
@@ -180,11 +169,7 @@ async fn get_entry_history(State(state): State<AppState>, headers: HeaderMap, Co
 /// 3. Build MonitorInfo
 /// 4. Return {"info": ...}
 async fn get_entry_info(State(state): State<AppState>, headers: HeaderMap, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors>{
-    let client_id_str = headers.get("x-client-id").and_then(|id| id.to_str().ok()).unwrap_or_else(|| "");
-
-    let client_id = Uuid::parse_str(client_id_str)
-        .map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path: uri.path().to_string()})
-        .runtime_log_and_return(&state.logger)?;
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
 
     require_token(&headers, &state, addr, uri.path(), client_id, method.as_str().to_string(), Signature::Client)
         .runtime_log_and_return(&state.logger)?;
@@ -312,11 +297,7 @@ async fn ui(State(_): State<AppState>, ConnectInfo(_): ConnectInfo<SocketAddr>) 
 /// 3. Log stop
 /// 4. Return message
 async fn stop_monitor(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
-    let client_id_str = headers.get("x-client-id").and_then(|id| id.to_str().ok()).unwrap_or_else(|| "");
-
-    let client_id = Uuid::parse_str(client_id_str)
-        .map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path: uri.path().to_string()})
-        .runtime_log_and_return(&state.logger)?;
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
 
     require_token(&headers, &state, addr, uri.path(), client_id, method.as_str().to_string(), Signature::Client)
         .runtime_log_and_return(&state.logger)?;
@@ -333,11 +314,7 @@ async fn stop_monitor(State(state): State<AppState>, ConnectInfo(addr): ConnectI
 /// 3. Build MonitorInfo for each entry
 /// 4. Return {"infos": [...]}
 async fn get_all_entries(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri, headers: HeaderMap) -> Result<Json<Value>, Errors> {
-    let client_id_str = headers.get("x-client-id").and_then(|id| id.to_str().ok()).unwrap_or_else(|| "");
-
-    let client_id = Uuid::parse_str(client_id_str)
-        .map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path: uri.path().to_string()})
-        .runtime_log_and_return(&state.logger)?;
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
 
     require_token(&headers, &state, addr, uri.path(), client_id, method.as_str().to_string(), Signature::Client)
         .runtime_log_and_return(&state.logger)?;
@@ -361,11 +338,7 @@ async fn get_all_entries(State(state): State<AppState>, ConnectInfo(addr): Conne
 /// 2. Pause monitor
 /// 3. Return message
 async fn pause_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
-    let client_id_str = headers.get("x-client-id").and_then(|id| id.to_str().ok()).unwrap_or_else(|| "");
-
-    let client_id = Uuid::parse_str(client_id_str)
-        .map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path: uri.path().to_string()})
-        .runtime_log_and_return(&state.logger)?;
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
 
     require_token(&headers, &state, addr, uri.path(), client_id, method.as_str().to_string(), Signature::Client)
         .runtime_log_and_return(&state.logger)?;
@@ -380,11 +353,7 @@ async fn pause_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectInf
 /// 2. Resume monitor
 /// 3. Return message
 async fn resume_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
-    let client_id_str = headers.get("x-client-id").and_then(|id| id.to_str().ok()).unwrap_or_else(|| "");
-
-    let client_id = Uuid::parse_str(client_id_str)
-        .map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path: uri.path().to_string()})
-        .runtime_log_and_return(&state.logger)?;
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
 
     require_token(&headers, &state, addr, uri.path(), client_id, method.as_str().to_string(), Signature::Client)
         .runtime_log_and_return(&state.logger)?;
@@ -395,16 +364,13 @@ async fn resume_loop(State(state): State<AppState>, ConnectInfo(addr): ConnectIn
 }
 
 /// GET /monitor/log/{id}:
-/// 1. Check api key
+/// 1. Extract client id from headers
+/// 2. Check api key
 /// 2. Get log file path (no entry -> EntryNotFound)
 /// 3. Read file (not found -> LogFileNotFound, other error -> Unknown)
 /// 4. Return content as text/plain
 async fn get_entry_log_file(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<impl IntoResponse, Errors> {
-    let client_id_str = headers.get("x-client-id").and_then(|id| id.to_str().ok()).unwrap_or_else(|| "");
-
-    let client_id = Uuid::parse_str(client_id_str)
-        .map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path: uri.path().to_string()})
-        .runtime_log_and_return(&state.logger)?;
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
 
     require_token(&headers, &state, addr, uri.path(), client_id, method.as_str().to_string(), Signature::Client)
         .runtime_log_and_return(&state.logger)?;
@@ -446,7 +412,7 @@ async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): Conn
             }
         },
         _ => {
-            return Err(Errors::InvalidDataGiven)
+            return Err(Errors::HeartbeatRejected {specification: format!("entry with id '{id}' has wrong strategy '{}", entry.strategy.to_simple_string())})
         }
     }
 
@@ -492,11 +458,7 @@ async fn record_heartbeat(State(state): State<AppState>, ConnectInfo(addr): Conn
 /// 5. Get agent and derive agent key K
 /// 6. Return id + agent_token (K as hex)
 async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri, headers: HeaderMap, Json(req): Json<AgentReq>) -> Result<Json<Value>, Errors> {
-    let client_id_str = headers.get("x-client-id").and_then(|id| id.to_str().ok()).unwrap_or_else(|| "");
-
-    let client_id = Uuid::parse_str(client_id_str)
-        .map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path: uri.path().to_string()})
-        .runtime_log_and_return(&state.logger)?;
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
 
     require_token(&headers, &state, addr, uri.path(), client_id, method.as_str().to_string(), Signature::Client)
         .runtime_log_and_return(&state.logger)?;
@@ -523,11 +485,7 @@ async fn register_agent(State(state): State<AppState>, ConnectInfo(addr): Connec
 /// 3. Log deletion
 /// 4. Return message
 async fn delete_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
-    let client_id_str = headers.get("x-client-id").and_then(|id| id.to_str().ok()).unwrap_or_else(|| "");
-
-    let client_id = Uuid::parse_str(client_id_str)
-        .map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path: uri.path().to_string()})
-        .runtime_log_and_return(&state.logger)?;
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
 
     require_token(&headers, &state, addr, uri.path(), client_id, method.as_str().to_string(), Signature::Client)
         .runtime_log_and_return(&state.logger)?;
@@ -666,4 +624,15 @@ pub async fn delete_client(State(state): State<AppState>, ConnectInfo(addr): Con
     state.delete_client(id).await.runtime_log_and_return(&state.logger)?;
 
     Ok(Json(json!({"message": "successfully deleted", "id": id})))
+}
+
+/// 1. Extract 'x-client-id' from headers (missing -> empty string)
+/// 2. Parse to UUID (err -> InvalidSignature)
+/// 3. Return ID
+fn extract_client_id_from_headers(headers: &HeaderMap, addr: SocketAddr, path: String) -> Result<Uuid, Errors> {
+    let client_id_str = headers.get("x-client-id").and_then(|id| id.to_str().ok()).unwrap_or_else(|| "");
+
+    let id = Uuid::parse_str(client_id_str).map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path})?;
+
+    Ok(id)
 }

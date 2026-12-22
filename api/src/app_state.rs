@@ -49,7 +49,7 @@ impl AppState {
             MonitorStrat::Heartbeat { mac } => MonitorStrat::Heartbeat { mac: AppState::normalize_mac(&mac) },
             MonitorStrat::Http { ip, path, port, https } => {
                 if !Self::valid_http_path(&path) {
-                    return Err(Errors::InvalidDataGiven)
+                    return Err(Errors::InvalidDataGiven {field: "strategy.http.path".to_string(), reason: "invalid http path".to_string()});
                 }
                 MonitorStrat::Http { ip, path, port, https }
             }

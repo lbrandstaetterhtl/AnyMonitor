@@ -17,8 +17,8 @@ pub enum Errors {
     #[error("Blocked unauthorized request to '{path}' from '{ip}' | signature couldn't be verified")]
     InvalidSignature { ip: IpAddr, path: String},
 
-    #[error("request data was not processable")]
-    InvalidDataGiven,
+    #[error("request data was not processable (field: '{field}') | {reason}")]
+    InvalidDataGiven {field: String, reason: String},
 
     #[error("monitor with id '{id}' is already paused")]
     AlreadyPaused { id: Uuid },
@@ -82,6 +82,9 @@ pub enum Errors {
 
     #[error("Blocked request to '{path}' from '{ip}' | client '{given}' is not allowed to access client '{target}'")]
     Forbidden { ip: IpAddr, path: String, given: Uuid, target: Uuid },
+
+    #[error("invalid ip format")]
+    InvalidIpFormat,
 }
 
 impl Errors {
@@ -92,7 +95,7 @@ impl Errors {
         match self {
             Errors::EntryNotFound {..} => StatusCode::NOT_FOUND,
             Errors::LoopNotFound {..} => StatusCode::NOT_FOUND,
-            Errors::InvalidDataGiven => StatusCode::BAD_REQUEST,
+            Errors::InvalidDataGiven {..} => StatusCode::BAD_REQUEST,
             Errors::AlreadyPaused {..} => StatusCode::CONFLICT,
             Errors::NotPaused {..} => StatusCode::CONFLICT,
             Errors::AgentNotFound {..} => StatusCode::NOT_FOUND,
@@ -115,6 +118,7 @@ impl Errors {
             Errors::NoApiKey {..} => StatusCode::UNAUTHORIZED,
             Errors::InvalidApiKey {..} => StatusCode::UNAUTHORIZED,
             Errors::Forbidden {..} => StatusCode::FORBIDDEN,
+            Errors::InvalidIpFormat {..} => StatusCode::BAD_REQUEST,
         }
     }
 

@@ -27,16 +27,16 @@ impl CheckReq for MonitorReq {
     /// 3. Heartbeat: mac must have 12 hex digits after normalizing
     fn check_req(&self) -> Result<(), Errors> {
         if self.timeout_ms < 100 || self.timeout_ms > 15000 {
-            return Err(Errors::InvalidDataGiven);
+            return Err(Errors::InvalidDataGiven {field: "timeout_ms".to_string(), reason: "must be between 100 and 15000 ms".to_string()});
         }
 
         if self.interval_sec < 5 || self.interval_sec > 3600 {
-            return Err(Errors::InvalidDataGiven)
+            return Err(Errors::InvalidDataGiven {field: "interval_sec".to_string(), reason: "must be between 5 and 3600 seconds".to_string()});
         }
 
         if let MonitorStrat::Heartbeat {mac} = &self.strategy {
             if AppState::normalize_mac(mac).len() != 12{
-                return Err(Errors::InvalidDataGiven)
+                return Err(Errors::InvalidDataGiven {field: "strategy.heartbeat.mac".to_string(), reason: "must be exactly 12 bytes after normalization".to_string()});
             }
         }
 
@@ -58,11 +58,11 @@ impl CheckReq for AgentReq {
     ///    (ip_address is not checked)
     fn check_req(&self) -> Result<(), Errors> {
         if self.hostname.len() > 50 {
-            return Err(Errors::InvalidDataGiven)
+            return Err(Errors::InvalidDataGiven {field: "hostname".to_string(), reason: "must be less than 50 bytes".to_string()})
         }
 
         if AppState::normalize_mac(&self.mac).len() != 12{
-            return Err(Errors::InvalidDataGiven)
+            return Err(Errors::InvalidDataGiven {field: "mac".to_string(), reason: "must be less than 12 bytes".to_string()})
         }
 
         Ok(())
@@ -91,15 +91,15 @@ impl CheckReq for HeartBeatReq {
     /// 3. logged_in_user max. 100 bytes
     fn check_req(&self) -> Result<(), Errors> {
         if AppState::normalize_mac(&self.mac).len() != 12{
-            return Err(Errors::InvalidDataGiven)
+            return Err(Errors::InvalidDataGiven {field: "mac".to_string(), reason: "must be exactly 12 bytes".to_string()})
         }
 
         if self.agent_version.len() > 10 {
-            return Err(Errors::InvalidDataGiven)
+            return Err(Errors::InvalidDataGiven {field: "agent_version".to_string(), reason: "must be less than 10 bytes".to_string() })
         }
 
         if self.logged_in_user.len() > 100 {
-            return Err(Errors::InvalidDataGiven)
+            return Err(Errors::InvalidDataGiven {field: "logged_in_user".to_string(), reason: "must be less than 100 bytes".to_string() })
         }
 
         Ok(())
@@ -122,20 +122,20 @@ pub struct ClientReq {
 impl CheckReq for ClientReq {
 
     /// Validate register client request:
-    /// 1. name max. 50 bytes
-    /// 2. platform max. 12 bytes
-    /// 3. version max. 10 bytes
+    /// 1. name 3..=50 bytes
+    /// 2. platform 3..=12 bytes
+    /// 3. version 3..=10 byte
     fn check_req(&self) -> Result<(), Errors> {
-        if self.name.len() > 50 {
-            return Err(Errors::InvalidDataGiven)
+        if !(3..=50).contains(&self.name.len()) {
+            return Err(Errors::InvalidDataGiven {field: "name".to_string(), reason: "must be between 3 and 50 bytes".to_string()})
         }
 
-        if self.platform.len() > 12 {
-            return Err(Errors::InvalidDataGiven)
+        if !(3..=12).contains(&self.platform.len()) {
+            return Err(Errors::InvalidDataGiven {field: "platform".to_string(), reason: "must be between 3 and 12 bytes".to_string()})
         }
 
-        if self.version.len() > 10 {
-            return Err(Errors::InvalidDataGiven)
+        if !(3..=10).contains(&self.version.len()) {
+            return Err(Errors::InvalidDataGiven {field: "version".to_string(), reason: "must be between 3 and 10 bytes".to_string()})
         }
 
         Ok(())
@@ -153,20 +153,20 @@ pub struct ClientUpdateReq {
 impl CheckReq for ClientUpdateReq {
 
     /// Validate update client request:
-    /// 1. name max. 50 bytes
-    /// 2. platform max. 12 bytes
-    /// 3. version max. 10 bytes
+    /// 1. name 3..=50 bytes
+    /// 2. platform 3..=12 bytes
+    /// 3. version 3..=10 byte
     fn check_req(&self) -> Result<(), Errors> {
-        if self.name.len() > 50 {
-            return Err(Errors::InvalidDataGiven)
+        if !(3..=50).contains(&self.name.len()) {
+            return Err(Errors::InvalidDataGiven {field: "name".to_string(), reason: "must be between 3 and 50 bytes".to_string()})
         }
 
-        if self.platform.len() > 12 {
-            return Err(Errors::InvalidDataGiven)
+        if !(3..=12).contains(&self.platform.len()) {
+            return Err(Errors::InvalidDataGiven {field: "platform".to_string(), reason: "must be between 3 and 12 bytes".to_string()})
         }
 
-        if self.version.len() > 10 {
-            return Err(Errors::InvalidDataGiven)
+        if !(3..=10).contains(&self.version.len()) {
+            return Err(Errors::InvalidDataGiven {field: "version".to_string(), reason: "must be between 3 and 10 bytes".to_string()})
         }
 
         Ok(())
