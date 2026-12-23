@@ -57,12 +57,12 @@ impl CheckReq for AgentReq {
     /// 2. mac must have 12 hex digits after normalizing
     ///    (ip_address is not checked)
     fn check_req(&self) -> Result<(), Errors> {
-        if self.hostname.len() > 50 {
+        if !(3..=50).contains(&self.hostname.len()) {
             return Err(Errors::InvalidDataGiven {field: "hostname".to_string(), reason: "must be less than 50 bytes".to_string()})
         }
 
         if AppState::normalize_mac(&self.mac).len() != 12{
-            return Err(Errors::InvalidDataGiven {field: "mac".to_string(), reason: "must be less than 12 bytes".to_string()})
+            return Err(Errors::InvalidDataGiven {field: "mac".to_string(), reason: "must be exactly 12 bytes".to_string()})
         }
 
         Ok(())
@@ -184,7 +184,7 @@ impl CheckReq for AgentUpdateReq {
         if !(3..=50).contains(&self.hostname.len()) {
             return Err(Errors::InvalidDataGiven {field: "hostname".to_string(), reason: "must be between 3 and 50 bytes".to_string()})
         }
-        
+
         Ok(())
     }
 }

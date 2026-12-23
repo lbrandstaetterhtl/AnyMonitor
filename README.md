@@ -1,27 +1,28 @@
 # AnyMonitor
 
+Technische-Doku in /docs
+
 Monitoring-API in Rust: prüft Hosts in festen Intervallen per **ICMP**, **TCP** oder **HTTP** und nimmt **Heartbeats** von Agents entgegen. Ergebnisse, Verlauf und Logs sind über eine REST-API und eine eingebaute Web-Oberfläche abrufbar.
 
-Gebaut mit [Axum](https://github.com/tokio-rs/axum), [Tokio](https://tokio.rs) und [sqlx](https://github.com/launchbadge/sqlx). Jeder Monitor läuft als eigener Tokio-Task. Clients, Agents und Monitore werden in einer SQLite-Datei gespeichert und überleben einen Neustart.
+Gebaut mit [Axum](https://github.com/tokio-rs/axum), [Tokio](https://tokio.rs) und [sqlx](https://github.com/launchbadge/sqlx). Jeder Monitor läuft als eigener Tokio-Task. Clients, Agents, Monitore und ihre Verläufe werden in einer SQLite-Datei gespeichert und überleben einen Neustart.
 
 ## Funktionen
 
 - **Strategien:** ICMP (Ping), TCP (Port offen?), HTTP (Statuscode), Heartbeat (Agent meldet sich)
 - **Monitore steuern:** starten, pausieren, fortsetzen, stoppen
-- **Persistenz:** Clients, Agents und Monitore in SQLite; nach einem Neustart laufen alle nicht pausierten Monitore weiter
-- **Verlauf:** die letzten 100 Ergebnisse pro Monitor (nur im Arbeitsspeicher)
+- **Persistenz:** Clients, Agents, Monitore und die letzten 100 Ergebnisse pro Monitor in SQLite; nach einem Neustart laufen alle nicht pausierten Monitore mit vollem Verlauf weiter
 - **Authentifizierung:**
-    - API-Key nur noch zum Registrieren von Clients und für Admin-Zugriff auf Clients
+    - API-Key nur zum Registrieren von Clients und für Admin-Zugriff auf Clients
     - Clients (z. B. die Web-UI) signieren jeden Request mit HMAC-SHA256
     - Agents signieren ihre Heartbeats mit einem eigenen, vom Server abgeleiteten Schlüssel
     - Zeitstempel im Request, ±60 s Toleranz; Vergleiche in konstanter Zeit
 - **Clients verwalten:** registrieren, Infos abrufen, Name/Plattform/Version ändern, löschen
-- **Agents:** Registrierung über MAC-Adresse, Heartbeat mit Systeminfos (Uptime, angemeldeter Benutzer, ausstehender Neustart, …)
+- **Agents:** Registrierung über MAC-Adresse, Umbenennen, Heartbeat mit Systeminfos (Uptime, angemeldeter Benutzer, ausstehender Neustart, …)
 - **Eingabeprüfung:** Grenzen für Intervall, Timeout, MAC, Hostname, HTTP-Pfad und Client-Felder
 - **Fehlerantworten mit Text:** jede Fehlerantwort hat einen JSON-Body `{"error": "…"}`
 - **Logging:** Runtime-Log, Access-Log (jeder Request mit Status und Dauer), DB-Log, optional ein Log pro Monitor
-- **Status:** Laufzeit, RAM, CPU, Anzahl laufender Loops, registrierter Agents und Monitore
-- **Web-UI** unter `/ui`: Monitorliste mit Verlauf, Diagramm und Log, Agents, Client-Verwaltung und eine Test-Suite für die API
+- **Status:** Laufzeit, RAM, CPU, Anzahl laufender Loops, registrierter Clients, Agents und Monitore
+- **Web-UI** unter `/ui`: Monitorliste mit Verlauf, Diagramm und Log, Agents, Client-Verwaltung und eine umfangreiche Test-Suite für die API (über 170 Szenarien)
 - **Graceful Shutdown:** Strg+C bzw. SIGTERM beendet alle Loops und wartet bis zu 5 s pro Loop
 
 ## Projektstruktur
@@ -35,9 +36,10 @@ AnyMonitor/
 │       ├── app_state.rs        # gemeinsamer Zustand, Monitore, Agents und Clients verwalten
 │       ├── monitor.rs          # Strategien, MonitorEntry, MonitorInfo
 │       ├── loops.rs            # ein Loop pro Strategie
-│       ├── checks.rs           # ICMP-, TCP-, HTTP- und Heartbeat-Checks, Ergebnis-Typen
+│       ├── checks.rs           # ICMP-, TCP-, HTTP- und Heartbeat-Checks
+│       ├── check_results.rs    # Ergebnis-Typen und Trait zum Persistieren
 │       ├── agent.rs            # Agent, Schlüsselableitung und Signaturprüfung
-│       ├── clients.rs          # Client, Schlüsselableitung und Signaturprüfung
+│       ├── client.rs           # Client, Schlüsselableitung und Signaturprüfung
 │       ├── requests.rs         # Request-Bodies und ihre Grenzen
 │       ├── responses.rs        # Antwort-Typen (Status)
 │       ├── errors.rs           # Fehler-Enum → Statuscode + JSON-Body, Log-Trait
@@ -86,7 +88,7 @@ Die Config liegt hier und wird beim ersten Start mit Standardwerten erzeugt:
 | `monitor_log_dir` | `monitors/` neben der Config | Ordner für die Log-Dateien der einzelnen Monitore |
 | `access_log_file` | `access.log` neben der Config | eine Zeile pro Request: Methode, Pfad, Status, IP, Dauer |
 | `db_log_file` | `db.log` neben der Config | Log für Datenbankfehler |
-| `db_file` | `anymonitor.db` im Arbeitsverzeichnis | SQLite-Datei mit Clients, Agents und Monitoren |
+| `db_file` | `anymonitor.db` im Arbeitsverzeichnis | SQLite-Datei mit Clients, Agents, Monitoren und ihren Verläufen |
 | `address` | `127.0.0.1` | IPv4-Adresse, auf der der Server lauscht; `0.0.0.0` für alle Netzwerkkarten |
 | `port` | `8000` | Port des Servers |
 | `api_key` | SHA-256 von `abc` | **Hash** des API-Keys als Array aus 32 Bytes |
@@ -209,6 +211,8 @@ Request-Bodies sind JSON mit `Content-Type: application/json`.
 | GET | `/monitor/history/{id}` | Client | letzte 100 Ergebnisse |
 | GET | `/monitor/log/{id}` | Client | Log-Datei des Monitors als Text |
 | POST | `/agent/register` | Client | Agent registrieren, gibt `id` und `agent_token` zurück |
+| POST | `/agent/update` | Client | Hostname eines Agents ändern |
+| GET | `/agent/info/{id}` | Client | Daten eines Agents (ohne Token) |
 | DELETE | `/agent/delete/{id}` | Client | Agent und seinen Heartbeat-Monitor löschen |
 | POST | `/agent/heartbeat` | Agent | Heartbeat eines Agents |
 
@@ -233,9 +237,9 @@ Der `client_token` wird nur bei der Registrierung ausgegeben. Er lässt sich aus
 
 | Feld | Regel |
 | --- | --- |
-| `name` | höchstens 50 Bytes |
-| `platform` | höchstens 12 Bytes |
-| `version` | höchstens 10 Bytes |
+| `name` | 3 bis 50 Bytes |
+| `platform` | 3 bis 12 Bytes |
+| `version` | 3 bis 10 Bytes |
 
 ### Monitor starten
 
@@ -269,6 +273,10 @@ Antwort:
 
 - **HTTP:** `path` muss mit `/` beginnen, darf nicht mit `//` beginnen, höchstens 255 Zeichen lang sein und nur druckbares ASCII enthalten. Query-Parameter sind erlaubt (`/health?full=1`). Redirects werden nicht verfolgt; ein 301 wird als 301 gemeldet. Jeder Statuscode wird gespeichert, auch 4xx und 5xx.
 - **Heartbeat:** setzt einen registrierten Agent mit dieser MAC voraus (sonst 404) und bekommt dieselbe `id` wie der Agent. Pro Agent ist nur ein Heartbeat-Monitor möglich (sonst 409). Der erste Check läuft erst nach einem Intervall, damit der Agent Zeit für seinen ersten Heartbeat hat.
+
+### Verlauf
+
+Jeder Monitor hält die letzten 100 Ergebnisse — sowohl im Arbeitsspeicher als auch in SQLite. Nach einem Server-Neustart werden die Verläufe beim Laden der Monitore aus der DB wiederhergestellt. Beim Stoppen eines Monitors wird sein Verlauf aus der DB gelöscht.
 
 ### Fehlerantworten
 
@@ -326,9 +334,11 @@ Ein Agent läuft auf dem überwachten Rechner und meldet sich regelmäßig beim 
    ```
    Alle Felder sind Pflicht. `agent_version` höchstens 10 Bytes, `logged_in_user` höchstens 100 Bytes (leer → `N/A`), `last_update` als RFC-3339-Zeitstempel mit Zeitzone. `cpu_usage`, `ram_usage`, `pending_update` und `volume_storage` werden angenommen, aber derzeit nicht gespeichert.
 
-Agents und Monitore bleiben über einen Server-Neustart erhalten; der Agent muss sich danach nicht neu registrieren. Den letzten Heartbeat kennt der Server nach einem Neustart aber erst wieder, wenn der Agent sich meldet.
+Agents und Monitore bleiben über einen Server-Neustart erhalten; der Agent muss sich danach nicht neu registrieren.
 
 **Agent löschen:** `DELETE /agent/delete/{id}` mit Client-Signatur. Löscht den Agent und stoppt seinen Heartbeat-Monitor.
+
+**Agent umbenennen:** `POST /agent/update` mit `{"id": "…", "hostname": "…"}` (3 bis 50 Bytes). MAC, ID und laufender Heartbeat-Monitor bleiben unverändert.
 
 ### Python-Agent (`client_agents/v1`)
 
@@ -336,9 +346,12 @@ Der Python-Agent ist **noch nicht an das aktuelle Auth-Schema angepasst**. Er re
 
 Unter `client_agents/v1/python/build` liegen Build-Skripte für PyInstaller und Nuitka (Windows und Linux). Die alten Agents in `client_agents/minimum` sind ebenfalls nicht mehr kompatibel.
 
+## Web-UI und Test-Suite
+
+Die UI unter `/ui` zeigt eine Monitor-Liste mit Sparkline und Verfügbarkeits-Prozent, eine Detailansicht mit Latenz-Chart, Verlaufstabelle und Monitor-Log, eine Agent-Übersicht aus den Heartbeat-Monitoren sowie die Client-Verwaltung. Darunter steckt eine **Test-Suite** mit über 170 Szenarien, die den Server end-to-end gegen seine eigene API prüft: Signatur-Varianten, Validierung, Not-Found/Conflict-Pfade, Race Conditions beim parallelen Registrieren und Starten, erfolgreiche TCP/HTTP-Checks und Heartbeat-Fluss. Testmonitore und Test-Agents werden danach wieder entfernt.
+
 ## Einschränkungen
 
-- **Verlauf nur im Arbeitsspeicher:** Nach einem Neustart beginnt der Verlauf jedes Monitors leer. Die Log-Dateien bleiben erhalten.
 - **Config löschen macht alle Tokens ungültig**, siehe [Token-Keys nicht verlieren](#wichtig-token-keys-nicht-verlieren).
 - **Tokens werden nur einmal ausgegeben.** Wer den `client_token` oder `agent_token` verliert, muss den Client bzw. Agent löschen und neu registrieren.
 - **Ein Client pro IP-Adresse.** Mehrere Browser oder Tools auf demselben Rechner teilen sich einen Client.

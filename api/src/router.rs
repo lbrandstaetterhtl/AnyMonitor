@@ -571,7 +571,7 @@ pub async fn register_client(State(state): State<AppState>, ConnectInfo(addr): C
     let platform = req.platform.clone();
     let ip= match addr {
         SocketAddr::V4(ip) => ip.ip().clone(),
-        SocketAddr::V6(_) => return Err(Errors::Unknown {e: "invalid Ip address".to_string()})
+        SocketAddr::V6(_) => return Err(Errors::InvalidIpFormat)
     };
 
     let id = state.register_client(name, version, platform, ip).await.runtime_log_and_return(&state.logger)?;
