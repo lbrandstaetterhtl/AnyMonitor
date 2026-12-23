@@ -1,13 +1,14 @@
 ﻿use std::net::IpAddr;
 use chrono::{DateTime, Local, Utc};
 use hmac::{Hmac, KeyInit, Mac};
+use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use uuid::Uuid;
 use crate::app_state::AppState;
-use crate::checks::Heartbeat;
+use crate::check_results::Heartbeat;
 use crate::errors::Errors;
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Agent {
     pub hostname: String,
     pub mac: String,

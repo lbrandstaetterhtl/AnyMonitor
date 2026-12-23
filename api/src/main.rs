@@ -7,8 +7,9 @@ pub mod responses;
 pub mod loops;
 pub mod agent;
 pub mod checks;
-mod clients;
+mod client;
 pub mod db;
+pub mod check_results;
 
 use crate::app_state::AppState;
 use crate::errors::{Errors, LogAndReturn};

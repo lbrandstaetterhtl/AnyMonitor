@@ -8,7 +8,8 @@ use sqlx::sqlite::SqliteJournalMode::Wal;
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
 use crate::agent::Agent;
-use crate::clients::Client;
+use crate::check_results::CheckResult;
+use crate::client::Client;
 use crate::errors::Errors;
 use crate::monitor::{MonitorEntry, MonitorStrat};
 
@@ -64,6 +65,13 @@ impl Db {
             )",
         ).execute(&pool).await?;
 
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS monitor_histories (
+                id TEXT PRIMARY KEY,
+                data TEXT NOT NULL DEFAULT '[]'
+            )",
+        ).execute(&pool).await?;
+
         Ok(Self{pool})
     }
 
@@ -90,13 +98,15 @@ impl Db {
             let ip_requester = ip_requester_str.parse::<Ipv4Addr>().map_err(|e| Errors::DBLoadRowError {table: "monitors".to_string(), row: row_index, e: e.to_string()})?;
             let strategy = serde_json::from_str::<MonitorStrat>(&strat_str).map_err(|e| Errors::DBLoadRowError {table: "monitors".to_string(), row: row_index, e: e.to_string()})?;
 
-            let interval_sec: i64 = row.get("interval_sec");
+            let interval_sec: u64 = row.get("interval_sec");
             let timeout_ms: i64 = row.get("timeout_ms");
+
+            let history = self.load_history(id).await?;
 
             let monitor = MonitorEntry {
                 ip_requester,
-                interval_sec: interval_sec as u64,
-                history: VecDeque::new(),
+                interval_sec,
+                history,
                 strategy,
                 paused: row.get("paused"),
                 timeout: Duration::from_millis(timeout_ms as u64),
@@ -109,6 +119,30 @@ impl Db {
         }
 
         Ok(monitors)
+    }
+
+    pub async fn load_history(&self, id: Uuid) -> Result<VecDeque<CheckResult>, Errors> {
+        let row = sqlx::query_as::<_, (Vec<u8>,)>(
+            "SELECT data FROM monitor_histories WHERE id = ?"
+        )
+            .bind(id.to_string())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| Errors::DBLoadTableError {
+                table: "monitor_histories".to_string(),
+                e: e.to_string(),
+            })?;
+
+        let history = match row {
+            Some((bytes,)) => serde_json::from_slice::<VecDeque<CheckResult>>(&bytes)
+                .map_err(|e| Errors::DBLoadTableError {
+                    table: "monitor_histories".to_string(),
+                    e: e.to_string(),
+                })?,
+            None => VecDeque::new(),
+        };
+
+        Ok(history)
     }
 
     /// Load all agents:
@@ -185,7 +219,7 @@ impl Db {
     /// Insert agent:
     /// 1. INSERT id, hostname, mac
     /// 2. Unique violation (mac exists) -> AgentAlreadyExists, other error -> DBInsertError
-    pub async fn insert_agent(&self, agent: Agent) -> Result<(), Errors> {
+    pub async fn insert_agent(&self, agent: &Agent) -> Result<(), Errors> {
         let result = sqlx::query("INSERT INTO agents (id, hostname, mac) VALUES (?,?,?)")
             .bind(agent.id.to_string())
             .bind(&agent.hostname)
@@ -195,7 +229,7 @@ impl Db {
 
         match result {
             Ok(_) => Ok(()),
-            Err(e) if is_unique_violation(&e) => Err(Errors::AgentAlreadyExists {mac: agent.mac}),
+            Err(e) if is_unique_violation(&e) => Err(Errors::AgentAlreadyExists {mac: agent.mac.clone()}),
             Err(e) => Err(Errors::DBInsertError {table: "agents".to_string(), e: e.to_string()})
         }
     }
@@ -204,7 +238,7 @@ impl Db {
     /// 1. Serialize strategy as JSON (error -> empty string)
     /// 2. INSERT all fields
     /// 3. Unique violation (id exists) -> EntryAlreadyExists, other error -> DBInsertError
-    pub async fn insert_monitor(&self, entry: MonitorEntry, id: Uuid) -> Result<(), Errors> {
+    pub async fn insert_monitor(&self, entry: &MonitorEntry, id: Uuid) -> Result<(), Errors> {
         let strat = serde_json::to_string(&entry.strategy).unwrap_or_default();
         let result = sqlx::query("INSERT INTO monitors (id, ip_requester, interval_sec, timeout_ms, logging, paused, strategy, log_file) VALUES (?,?,?,?,?,?,?,?)")
             .bind(id.to_string())
@@ -219,16 +253,26 @@ impl Db {
             .await;
 
         match result {
+            Ok(_) => {},
+            Err(e) if is_unique_violation(&e) => return Err(Errors::EntryAlreadyExists {id}),
+            Err(e) => return Err(Errors::DBInsertError {table: "monitors".to_string(), e: e.to_string()})
+        };
+
+        let result = sqlx::query("INSERT INTO monitor_histories (id) VALUES (?)")
+        .bind(id.to_string())
+        .execute(&self.pool)
+        .await;
+
+        match result {
             Ok(_) => Ok(()),
-            Err(e) if is_unique_violation(&e) => Err(Errors::EntryAlreadyExists {id}),
-            Err(e) => Err(Errors::DBInsertError {table: "monitors".to_string(), e: e.to_string()})
+            Err(e) => Err(Errors::DBInsertError {table: "monitor_histories".to_string(), e: e.to_string()})
         }
     }
 
     /// Insert client:
     /// 1. INSERT id, name, ip, platform, version
     /// 2. Unique violation (id or ip exists) -> ClientAlreadyExists, other error -> DBInsertError
-    pub async fn insert_client(&self, client: Client) -> Result<(), Errors> {
+    pub async fn insert_client(&self, client: &Client) -> Result<(), Errors> {
         let result = sqlx::query("Insert into clients (id, name, ip, platform, version) VALUES (?, ?, ?, ?, ?)")
         .bind(client.id.to_string())
         .bind(client.name.to_string())
@@ -302,7 +346,7 @@ impl Db {
     /// 1. UPDATE name, platform, version by id (ip and id stay unchanged)
     /// 2. No row affected -> ClientNotFound
     /// 3. Error -> DBUpdateError
-    pub async fn update_client(&self, client: Client) -> Result<(), Errors> {
+    pub async fn update_client(&self, client: &Client) -> Result<(), Errors> {
         let result = sqlx::query("UPDATE clients SET name = ?, platform = ?, version = ? WHERE id = ?")
             .bind(client.name.to_string())
             .bind(client.platform.to_string())
@@ -316,6 +360,56 @@ impl Db {
             Ok(_) => Ok(()),
             Err(e) => Err(Errors::DBUpdateError {table: "clients".to_string(), value: "name, platform, version".to_string(), e: e.to_string()})
         }
+    }
+
+    pub async fn update_agent_hostname(&self, agent: &Agent) -> Result<(), Errors> {
+        let result = sqlx::query("UPDATE agents SET hostname = ? WHERE id = ?")
+        .bind(agent.hostname.to_string())
+        .bind(agent.id.to_string())
+        .execute(&self.pool)
+        .await;
+
+        match result {
+            Ok(r) if r.rows_affected() == 0 => Err(Errors::AgentNotFound {id: agent.id}),
+            Ok(_) => Ok(()),
+            Err(e) => Err(Errors::DBUpdateError {table: "agents".to_string(), value: "hostname".to_string(), e: e.to_string()})
+        }
+    }
+
+    pub async fn append_result_to_history(&self, result: &CheckResult, id: Uuid) -> Result<(), Errors> {
+        let data = serde_json::to_string(&result).map_err(|e| Errors::Unknown {e: e.to_string()})?;
+        let result = sqlx::query("UPDATE monitor_histories SET data = json_insert(data, '$[#]', json(?)) WHERE id = ?")
+        .bind(data)
+        .bind(id.to_string())
+        .execute(&self.pool)
+        .await;
+
+        match result {
+            Ok(r) if r.rows_affected() == 0 => return Err(Errors::EntryNotFound {id}),
+            Ok(_) => {},
+            Err(e) => return Err(Errors::DBUpdateError {table: "monitor_histories".to_string(), value: "data".to_string(), e: e.to_string()})
+        }
+
+        sqlx::query("UPDATE monitor_histories SET data = json_remove(data, '$[0]') WHERE id = ? AND json_array_length(data) > ?")
+            .bind(id.to_string())
+            .bind(100)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| Errors::DBUpdateError {table: "monitor_histories".to_string(), value: "data".to_string(), e: e.to_string()})?;
+
+        Ok(())
+    }
+
+    /// Delete history of a monitor:
+    /// 1. DELETE by id (no row -> still Ok)
+    /// 2. Error -> DBDeleteError
+    pub async fn delete_history(&self, id: Uuid) -> Result<(), Errors> {
+        sqlx::query("DELETE FROM monitor_histories WHERE id = ?")
+            .bind(id.to_string())
+            .execute(&self.pool)
+            .await
+            .map(|_| ())
+            .map_err(|e| Errors::DBDeleteError {table: "monitor_histories".to_string(), e: e.to_string()})
     }
 }
 

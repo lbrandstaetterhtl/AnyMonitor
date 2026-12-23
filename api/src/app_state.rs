@@ -1,6 +1,5 @@
 ﻿use crate::agent::Agent;
-use crate::checks::JsonString;
-use crate::clients::Client;
+use crate::client::Client;
 use crate::db::Db;
 use crate::errors::{Errors, LogAndReturn};
 use crate::loops::{Loop, StratToLoop};
@@ -18,6 +17,7 @@ use sysinfo::System;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+use crate::check_results::JsonString;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -79,7 +79,7 @@ impl AppState {
             logging
         };
 
-        self.db.insert_monitor(entry.clone(), id).await.db_log_and_return(&self.logger)?;
+        self.db.insert_monitor(&entry, id).await.db_log_and_return(&self.logger)?;
 
         {
             let mut map = self.monitor_entries.lock()
@@ -155,6 +155,8 @@ impl AppState {
         }
 
         self.db.delete_monitor(id).await.db_log_and_return(&self.logger)?;
+
+        self.db.delete_history(id).await.db_log_and_return(&self.logger)?;
 
         if entry.logging {
             self.logger.monitor_log(&format!("monitor with id '{}' was stopped and removed", id), &entry.log_file, LoggerMode::Info);
@@ -369,7 +371,7 @@ impl AppState {
         let id = Uuid::new_v4();
         let agent = Agent { hostname, id, beat: None, last_beat: None, mac };
 
-        self.db.insert_agent(agent.clone()).await.db_log_and_return(&self.logger)?;
+        self.db.insert_agent(&agent).await.db_log_and_return(&self.logger)?;
 
         self.agents.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?.push(agent);
 
@@ -475,7 +477,7 @@ impl AppState {
             platform
         };
 
-        self.db.insert_client(client.clone()).await.db_log_and_return(&self.logger)?;
+        self.db.insert_client(&client).await.db_log_and_return(&self.logger)?;
 
         self.clients.lock().map_err(|e| Errors::Unknown {e: e.to_string()})?.push(client);
 
@@ -492,7 +494,7 @@ impl AppState {
     pub async fn update_client(&self, client: Client) -> Result<(), Errors> {
         let id = client.id;
 
-        self.db.update_client(client.clone()).await.db_log_and_return(&self.logger)?;
+        self.db.update_client(&client).await.db_log_and_return(&self.logger)?;
 
         {
             let index = self.get_client_index(id)?;
@@ -501,7 +503,7 @@ impl AppState {
             clients.push(client);
         }
 
-        self.logger.runtime_log(&format!("updated client '{}'", id), LoggerMode::Info);
+        self.logger.runtime_log(&format!("updated client with id '{}'", id), LoggerMode::Info);
 
         Ok(())
     }
@@ -522,6 +524,38 @@ impl AppState {
         }
 
         self.logger.runtime_log(&format!("Successfully deleted client with id '{}'", id), LoggerMode::Info);
+
+        Ok(())
+    }
+
+    pub async fn update_agent(&self, id: Uuid, new_hostname: String) -> Result<(), Errors> {
+        let old_agent = self.get_agent_with_id(id)?;
+
+        let new_agent = Agent {
+            id,
+            hostname: new_hostname,
+            mac: old_agent.mac,
+            beat: old_agent.beat,
+            last_beat: old_agent.last_beat,
+        };
+
+        self.db.update_agent_hostname(&new_agent).await.db_log_and_return(&self.logger)?;
+
+        {
+            let mut agents = self.agents.lock()
+                .map_err(|e| Errors::Unknown {e: e.to_string()})?;
+
+            if let Some(index) = agents.iter().position(|a| a.id == id) {
+                agents.remove(index);
+            }
+            else {
+                return Err(Errors::AgentNotFound {id})
+            }
+
+            agents.push(new_agent);
+        }
+
+        self.logger.runtime_log(&format!("updated agent with id '{}'", id), LoggerMode::Info);
 
         Ok(())
     }

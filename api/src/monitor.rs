@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::{Interval, MissedTickBehavior};
 use uuid::{Uuid};
 use crate::app_state::AppState;
-use crate::checks::{CheckResult};
+use crate::check_results::CheckResult;
 use crate::errors::{Errors};
 use crate::loops::{Loop, StratToLoop};
 

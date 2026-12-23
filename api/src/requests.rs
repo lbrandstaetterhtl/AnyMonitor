@@ -172,3 +172,19 @@ impl CheckReq for ClientUpdateReq {
         Ok(())
     }
 }
+
+#[derive(Serialize, Deserialize)]
+pub struct AgentUpdateReq {
+    pub id: Uuid,
+    pub hostname: String
+}
+
+impl CheckReq for AgentUpdateReq {
+    fn check_req(&self) -> Result<(), Errors> {
+        if !(3..=50).contains(&self.hostname.len()) {
+            return Err(Errors::InvalidDataGiven {field: "hostname".to_string(), reason: "must be between 3 and 50 bytes".to_string()})
+        }
+        
+        Ok(())
+    }
+}

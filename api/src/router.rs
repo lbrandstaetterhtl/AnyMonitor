@@ -1,6 +1,6 @@
 ﻿use crate::app_state::AppState;
 use crate::monitor::{ MonitorInfo, MonitorStrat};
-use crate::requests::{AgentReq, CheckReq, ClientReq, ClientUpdateReq, HeartBeatReq, MonitorReq};
+use crate::requests::{AgentReq, AgentUpdateReq, CheckReq, ClientReq, ClientUpdateReq, HeartBeatReq, MonitorReq};
 use axum::extract::{ConnectInfo, OriginalUri, Path, Request, State};
 use axum::http::{header, HeaderMap, Method};
 use axum::routing::{delete, get, post};
@@ -13,6 +13,13 @@ use axum::middleware::Next;
 use sysinfo::ProcessesToUpdate;
 use uuid::Uuid;
 use subtle::ConstantTimeEq;
+use crate::errors::{Errors, LogAndReturn};
+use axum::response::{Html, IntoResponse, Response};
+use chrono::{Local};
+use helpers::config::Config;
+use crate::check_results::Heartbeat;
+use crate::client::Client;
+use crate::responses::{ProcessInfo, StatusResponse};
 
 /// Health check without auth:
 /// 1. Return {"message": "OK"}
@@ -40,7 +47,9 @@ pub fn get_router() -> Router<AppState> {
     let agent_routes = Router::new()
         .route("/heartbeat", post(record_heartbeat))
         .route("/register", post(register_agent))
-        .route("/delete/{id}", delete(delete_agent));
+        .route("/delete/{id}", delete(delete_agent))
+        .route("/update", post(update_agent))
+        .route("/info/{id}", get(get_agent_info));
 
     let client_routes = Router::new()
         .route("/register", post(register_client))
@@ -289,14 +298,6 @@ fn require_same_client(headers: &HeaderMap, addr: SocketAddr, path: &str, target
 
     Ok(())
 }
-
-use crate::errors::{Errors, LogAndReturn};
-use axum::response::{Html, IntoResponse, Response};
-use chrono::{Local};
-use helpers::config::Config;
-use crate::checks::Heartbeat;
-use crate::clients::Client;
-use crate::responses::{ProcessInfo, StatusResponse};
 
 /// GET /ui:
 /// 1. Return index.html (embedded at compile time via include_str!, no auth)
@@ -627,7 +628,7 @@ pub async fn update_client(State(state): State<AppState>, ConnectInfo(addr): Con
 
     state.update_client(client_new).await.runtime_log_and_return(&state.logger)?;
 
-    Ok(Json(json!({"message": "successfully updated client", "id": id})))
+    Ok(Json(json!({"message": "successfully updated client"})))
 }
 
 /// DELETE /client/delete/{id}:
@@ -642,7 +643,7 @@ pub async fn delete_client(State(state): State<AppState>, ConnectInfo(addr): Con
 
     state.delete_client(id).await.runtime_log_and_return(&state.logger)?;
 
-    Ok(Json(json!({"message": "successfully deleted", "id": id})))
+    Ok(Json(json!({"message": "successfully deleted client"})))
 }
 
 /// 1. Extract 'x-client-id' from headers (missing -> empty string)
@@ -654,4 +655,29 @@ fn extract_client_id_from_headers(headers: &HeaderMap, addr: SocketAddr, path: S
     let id = Uuid::parse_str(client_id_str).map_err(|_| Errors::InvalidSignature {ip: addr.ip(), path})?;
 
     Ok(id)
+}
+
+pub async fn update_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri, headers: HeaderMap, Json(req): Json<AgentUpdateReq>) -> Result<Json<Value>, Errors> {
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
+
+    require_token(&headers, &state, addr, uri.path(), client_id, method.to_string(), Signature::Client).runtime_log_and_return(&state.logger)?;
+
+    req.check_req().runtime_log_and_return(&state.logger)?;
+
+    let agent_id = req.id;
+    let hostname = req.hostname;
+
+    state.update_agent(agent_id, hostname).await.runtime_log_and_return(&state.logger)?;
+
+    Ok(Json(json!({"message": "successfully updated agent"})))
+}
+
+pub async fn get_agent_info(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, method: Method, OriginalUri(uri): OriginalUri, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>, Errors> {
+    let client_id = extract_client_id_from_headers(&headers, addr, uri.path().to_string()).runtime_log_and_return(&state.logger)?;
+
+    require_token(&headers, &state, addr, uri.path(), client_id, method.to_string(), Signature::Client).runtime_log_and_return(&state.logger)?;
+
+    let agent = state.get_agent_with_id(id).runtime_log_and_return(&state.logger)?;
+
+    Ok(Json(json!({"info": agent})))
 }

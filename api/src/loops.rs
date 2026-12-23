@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::app_state::AppState;
 use crate::errors::{Errors, LogAndReturn};
 use crate::{checks};
-use crate::checks::RecordResult;
+use crate::check_results::RecordResult;
 
 /// Start the matching loop for a monitor strategy
 pub trait StratToLoop {
@@ -40,7 +40,7 @@ impl Loop {
                 _ = ticker.tick() => {
                     let result = checks::full_icmp_check(ip, timeout, state.clone(), entry.clone()).await;
 
-                    result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
+                    result.record_result(state.clone(), *id).await.runtime_log_and_return(&state.logger)?
                 }
             }
         }
@@ -66,7 +66,7 @@ impl Loop {
                 _ = ticker.tick() => {
                     let result = checks::full_tcp_check(ip, port, state.clone(), entry.clone(), timeout).await;
 
-                    result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
+                    result.record_result(state.clone(), *id).await.runtime_log_and_return(&state.logger)?
                 }
             }
         }
@@ -100,7 +100,7 @@ impl Loop {
                 _ = ticker.tick() => {
                     let result = checks::full_http_check(&client, ip, port, path.as_str(), https, state.clone(), entry.clone(), timeout).await;
 
-                    result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
+                    result.record_result(state.clone(), *id).await.runtime_log_and_return(&state.logger)?
                 }
             }
         }
@@ -128,7 +128,7 @@ impl Loop {
                 _ = ticker.tick() => {
                     let result = checks::check_heartbeat(*id, state.clone(), timeout, entry.interval_sec, entry.clone()).await;
 
-                    result.record_result(state.clone(), *id).runtime_log_and_return(&state.logger)?
+                    result.record_result(state.clone(), *id).await.runtime_log_and_return(&state.logger)?
                 }
             }
         }

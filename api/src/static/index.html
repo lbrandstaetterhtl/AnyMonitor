@@ -135,9 +135,9 @@
   <form id="clientRegForm" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line)">
     <b>Neuen Client registrieren</b>
     <input id="regApiKey" type="password" autocomplete="off" placeholder="API-Key" style="width: 170px">
-    <input id="regName" placeholder="Name" value="web-ui" style="width: 120px">
-    <input id="regPlatform" placeholder="Plattform" value="web" style="width: 100px">
-    <input id="regVersion" placeholder="Version" value="1.0" style="width: 70px">
+    <input id="regName" placeholder="Name (3–50)" value="web-ui" minlength="3" maxlength="50" style="width: 120px">
+    <input id="regPlatform" placeholder="Plattform (3–12)" value="web" minlength="3" maxlength="12" style="width: 100px">
+    <input id="regVersion" placeholder="Version (3–10)" value="1.0" minlength="3" maxlength="10" style="width: 70px">
     <button>Registrieren</button>
     <span class="hint"><code>POST /client/register</code> mit <code>x-api-key</code>. Pro IP nur ein Client.</span>
   </form>
@@ -157,6 +157,7 @@
   </div>
   <div class="stat"><div class="label">Verfügbarkeit</div><div class="value" id="stAvail">–</div><div class="sub" id="stAvailSub">über alle Verläufe</div></div>
   <div class="stat"><div class="label">Agents</div><div class="value" id="stAgents">–</div><div class="sub" id="stAgentsSub">–</div></div>
+  <div class="stat"><div class="label">Clients</div><div class="value" id="stClients">–</div><div class="sub">registriert</div></div>
   <div class="stat"><div class="label">Loops</div><div class="value" id="stLoops">–</div><div class="sub" id="stLoopsSub">–</div></div>
   <div class="stat"><div class="label">Uptime</div><div class="value" id="stUptime">–</div><div class="sub" id="stProc">–</div></div>
   <div class="stat"><div class="label">RAM</div><div class="value" id="stRam">–</div><div class="sub">Serverprozess</div></div>
@@ -237,6 +238,37 @@
       </div>
       <div id="rawPane" hidden><pre id="raw"></pre></div>
     </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Agents</h2>
+        <span class="muted">· aus den Heartbeat-Monitoren</span>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead><tr>
+            <th>Zustand</th><th>Agent</th><th>Benutzer</th><th>Version</th><th class="r">Uptime</th>
+            <th>Letztes Update</th><th>Neustart</th><th>Letzter Beat</th><th class="r">Verfügb.</th><th></th>
+          </tr></thead>
+          <tbody id="agentsOverview"><tr><td colspan="10" class="muted">–</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <details class="card" id="testsCard">
+      <summary><h2>API-Tests</h2><span id="testSummary"></span></summary>
+      <div class="card-head" style="margin-top: 8px">
+        <button id="btnRunAll">Alle ausführen</button>
+        <label class="chk"><input id="testOnlyBad" type="checkbox"> nur fehlgeschlagene</label>
+        <span class="muted">Testmonitore und Test-Agents werden danach wieder entfernt. Braucht eingetragene Client-Daten.</span>
+      </div>
+      <div id="testsTable">
+        <table>
+          <thead><tr><th>Szenario</th><th class="r">Erwartet</th><th class="r">Erhalten</th><th>Antwort</th><th></th></tr></thead>
+          <tbody id="tests"></tbody>
+        </table>
+      </div>
+    </details>
   </div>
 
   <div class="col">
@@ -253,9 +285,9 @@
           <input id="updId" placeholder="Client-ID (UUID)" class="mono" style="flex: 1; min-width: 0" required>
           <button type="button" id="btnUpdLoad" class="secondary small">Laden</button>
         </div>
-        <input id="updName" placeholder="Name (max. 50)" maxlength="50" required>
-        <input id="updPlatform" placeholder="Plattform (max. 12)" maxlength="12" required>
-        <input id="updVersion" placeholder="Version (max. 10)" maxlength="10" required>
+        <input id="updName" placeholder="Name (3–50)" minlength="3" maxlength="50" required>
+        <input id="updPlatform" placeholder="Plattform (3–12)" minlength="3" maxlength="12" required>
+        <input id="updVersion" placeholder="Version (3–10)" minlength="3" maxlength="10" required>
         <div style="display: flex; gap: 6px">
           <button style="flex: 1">Speichern</button>
           <button type="button" id="btnClientDelete" class="danger">Löschen</button>
@@ -289,6 +321,19 @@
         </form>
         <p id="beatResult" class="muted" style="margin: 6px 0 0"></p>
       </div>
+      <form id="agentUpdateForm" class="stack" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line)">
+        <b>Agent umbenennen</b>
+        <div style="display: flex; gap: 6px">
+          <input id="agentUpdId" placeholder="Agent-ID (UUID)" class="mono" style="flex: 1; min-width: 0" required>
+          <button type="button" id="btnAgentLoad" class="secondary small">Laden</button>
+        </div>
+        <div style="display: flex; gap: 6px">
+          <input id="agentUpdHost" placeholder="Neuer Hostname (3–50)" minlength="3" maxlength="50" style="flex: 1; min-width: 0" required>
+          <button>Speichern</button>
+        </div>
+        <span class="hint"><code>GET /agent/info/{id}</code> und <code>POST /agent/update</code> mit Client-Signatur. In der Agents-Tabelle „umbenennen“ trägt die ID ein.</span>
+        <span id="agentUpdResult" class="muted"></span>
+      </form>
     </section>
 
     <section class="card">
@@ -303,36 +348,7 @@
   </div>
 </div>
 
-<section class="card" style="margin-top: 12px">
-  <div class="card-head">
-    <h2>Agents</h2>
-    <span class="muted">· aus den Heartbeat-Monitoren</span>
-  </div>
-  <div class="scroll">
-    <table>
-      <thead><tr>
-        <th>Zustand</th><th>MAC / ID</th><th>Benutzer</th><th>Version</th><th class="r">Uptime</th>
-        <th>Letztes Update</th><th>Neustart</th><th>Letzter Heartbeat</th><th class="r">Verfügb.</th>
-      </tr></thead>
-      <tbody id="agentsOverview"><tr><td colspan="9" class="muted">–</td></tr></tbody>
-    </table>
-  </div>
-</section>
 
-<details class="card" id="testsCard" style="margin-top: 12px">
-  <summary><h2>API-Tests</h2><span id="testSummary"></span></summary>
-  <div class="card-head" style="margin-top: 8px">
-    <button id="btnRunAll">Alle ausführen</button>
-    <label class="chk"><input id="testOnlyBad" type="checkbox"> nur fehlgeschlagene</label>
-    <span class="muted">Testmonitore und Test-Agents werden danach wieder entfernt. Braucht eingetragene Client-Daten.</span>
-  </div>
-  <div id="testsTable">
-    <table>
-      <thead><tr><th>Szenario</th><th class="r">Erwartet</th><th class="r">Erhalten</th><th>Antwort</th><th></th></tr></thead>
-      <tbody id="tests"></tbody>
-    </table>
-  </div>
-</details>
 
 <script>
   "use strict";
@@ -636,6 +652,7 @@
     $("stCpu").textContent = p.cpu_usage_percent != null ? `${p.cpu_usage_percent.toFixed(1)} %` : "–";
     $("stAgents").textContent = s.registered_agents ?? "–";
     $("stLoops").textContent = s.running_loops ?? "–";
+    $("stClients").textContent = s.registered_clients ?? "–";
   }
 
   // ---------- Client-Info ----------
@@ -882,6 +899,17 @@
     histories = Object.fromEntries(entries);
   }
 
+  let agentInfos = {};
+
+  async function loadAgentInfos() {
+    const hb = monitors.filter((m) => strategyKind(m.strategy) === "heartbeat");
+    const entries = await Promise.all(hb.map(async (m) => {
+      try { return [m.id, (await api("GET", `/agent/info/${m.id}`, undefined, pollOpts())).info ?? null]; }
+      catch (e) { if (e.status === 401) throw e; return [m.id, null]; }
+    }));
+    agentInfos = Object.fromEntries(entries);
+  }
+
   async function refresh() {
     if (!hasClient()) return;
     try {
@@ -890,7 +918,7 @@
         loadStatus(), loadClientInfo(),
       ]);
       monitors = sortMonitors(infos);
-      await loadHistories();
+      await Promise.all([loadHistories(), loadAgentInfos()]);
       setConnection(true);
     } catch (e) {
       setConnection(false, e.status === 401 ? "Signatur abgelehnt" : "Fehler");
@@ -967,7 +995,7 @@
     tbody.replaceChildren();
     const hb = monitors.filter((m) => strategyKind(m.strategy) === "heartbeat");
     if (!hb.length) {
-      cell(tbody.insertRow(), "Keine Heartbeat-Monitore.", "muted").colSpan = 9;
+      cell(tbody.insertRow(), "Keine Heartbeat-Monitore.", "muted").colSpan = 10;
       return;
     }
     for (const m of hb) {
@@ -979,17 +1007,26 @@
       const cls = monitorStateClass(m);
       const label = cls === "paused" ? "pausiert" : cls === "none" ? "wartet" : cls === "ok" ? "lebt" : "kein Heartbeat";
       cell(tr, "").append(span("", "dot " + cls), span(label, cls === "none" ? "muted" : cls));
-      const id = cell(tr, "", "mono");
-      id.append(document.createTextNode(targetName(m.strategy)), document.createElement("br"), span(m.id, "muted"));
+      const host = agentInfos[m.id]?.hostname;
+      const agentCell = cell(tr, "");
+      agentCell.title = `ID: ${m.id}`;
+      agentCell.append(span(host ?? "–", host ? "" : "muted"), document.createElement("br"), span(targetName(m.strategy), "muted mono"));
       cell(tr, lastBeat?.logged_in_user ?? "–", lastBeat ? "" : "muted");
       cell(tr, lastBeat?.agent_version ?? "–", lastBeat ? "" : "muted");
       cell(tr, lastBeat ? formatUptime(lastBeat.uptime_sec) : "–", "r");
-      cell(tr, lastBeat?.last_update ? new Date(lastBeat.last_update).toLocaleString() : "–", lastBeat ? "" : "muted");
+      cell(tr, lastBeat?.last_update ? new Date(lastBeat.last_update).toLocaleDateString() : "–", lastBeat ? "" : "muted");
       const pr = lastBeat?.pending_reboot;
       cell(tr, pr == null ? "–" : pr ? "ja" : "nein", pr == null ? "muted" : pr ? "bad" : "");
-      cell(tr, lastBeat?.at ? new Date(lastBeat.at).toLocaleString() : "nie", lastBeat ? "" : "muted");
+      cell(tr, lastBeat?.at ? new Date(lastBeat.at).toLocaleTimeString() : "nie", lastBeat ? "" : "muted");
       const avail = availability(hist);
       cell(tr, avail == null ? "–" : pct(avail), "r " + (avail == null ? "muted" : availClass(avail)));
+      cell(tr, "", "r").append(button("umbenennen", (e) => {
+        e.stopPropagation();
+        $("agentUpdId").value = m.id;
+        $("agentUpdHost").value = agentInfos[m.id]?.hostname ?? "";
+        $("agentUpdHost").focus();
+        $("agentUpdHost").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }, "secondary small"));
     }
   }
 
@@ -1067,6 +1104,7 @@
         hostname: $("agentHost").value.trim(), mac, ip_address: $("agentIp").value.trim(),
       });
       lastAgent = { id: res.id, token: res.agent_token, mac };
+      $("agentUpdId").value = res.id;
       $("agentJson").textContent =
               JSON.stringify({ server_url: location.origin, agent_id: res.id, token: res.agent_token }, null, 2) +
               `\n\nStart: python agent.py ${location.origin} ${res.id} ${res.agent_token}`;
@@ -1113,6 +1151,32 @@
       $("agentResult").hidden = true;
     }
     run(refresh);
+  };
+
+  function agentUpdResult(text, ok) {
+    $("agentUpdResult").textContent = text;
+    $("agentUpdResult").className = ok ? "ok" : "bad";
+  }
+
+  $("btnAgentLoad").onclick = () => run(async () => {
+    const id = $("agentUpdId").value.trim();
+    try {
+      const { info } = await api("GET", `/agent/info/${id}`);
+      $("agentUpdHost").value = info.hostname ?? "";
+      const beat = info.last_beat ? `letzter Heartbeat ${new Date(info.last_beat).toLocaleString()}` : "noch kein Heartbeat";
+      agentUpdResult(`geladen · MAC ${info.mac} · ${beat}`, true);
+    } catch (err) { agentUpdResult(err.message, false); throw err; }
+  });
+
+  $("agentUpdateForm").onsubmit = (e) => {
+    e.preventDefault();
+    run(async () => {
+      const body = { id: $("agentUpdId").value.trim(), hostname: $("agentUpdHost").value.trim() };
+      try { await api("POST", "/agent/update", body); }
+      catch (err) { agentUpdResult(err.message, false); throw err; }
+      agentUpdResult(`Hostname von ${body.id} ist jetzt „${body.hostname}“`, true);
+      await refresh();
+    });
   };
 
   async function action(name, id) {
@@ -1425,7 +1489,8 @@
   }
 
   // Helfer für Beat-Signatur-Tests, um Wiederholung in scenarios[] zu vermeiden
-  const beatSignTest = (sign) => () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac, {}, sign));
+  // sign darf eine Funktion sein, damit Zeitstempel erst beim Ausführen berechnet werden (nicht beim Laden der Seite)
+  const beatSignTest = (sign) => () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac, {}, typeof sign === "function" ? sign() : sign));
   const beatFieldTest = (field) => () => withAgent(({ id, token, mac }) =>
           raw("POST", "/agent/heartbeat", { auth: null, extra: beatHeaders(token, mac), body: beatBodyWithout(id, mac, field) }));
   const beatOverrideTest = (overrides) => () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac, overrides));
@@ -1452,6 +1517,8 @@
     { name: "Client registrieren ohne API-Key", expect: 401, run: () => rawReg(null, clientRegBody()) },
     { name: "Client registrieren mit falschem API-Key", expect: 401, run: () => rawReg("falsch", clientRegBody()) },
     { name: "Client registrieren: Body ist kein JSON", expect: 400, run: () => rawReg($("regApiKey").value, "kein json") },
+    { name: "Client registrieren: Name unter 3 Zeichen", expect: 400, run: () => rawReg($("regApiKey").value, clientRegBody({ name: "ab" })) },
+    { name: "Client registrieren: Plattform unter 3 Zeichen", expect: 400, run: () => rawReg($("regApiKey").value, clientRegBody({ platform: "pc" })) },
     { name: "Client registrieren: name fehlt", expect: 422, run: () => { const b = clientRegBody(); delete b.name; return rawReg($("regApiKey").value, b); } },
 
     // Client verwalten
@@ -1468,6 +1535,10 @@
     { name: "Client ändern: id fehlt", expect: 422, run: () => { const b = JSON.parse(updBody()); delete b.id; return raw("POST", "/client/update", { body: JSON.stringify(b) }); } },
     { name: "Client ändern: Name > 50 Zeichen", expect: 400, run: () => raw("POST", "/client/update", { body: updBody({ name: "x".repeat(51) }) }) },
     { name: "Client ändern: Plattform > 12 Zeichen", expect: 400, run: () => raw("POST", "/client/update", { body: updBody({ platform: "x".repeat(13) }) }) },
+    { name: "Client ändern: Name unter 3 Zeichen", expect: 400, run: () => raw("POST", "/client/update", { body: updBody({ name: "ab" }) }) },
+    { name: "Client ändern: Plattform unter 3 Zeichen", expect: 400, run: () => raw("POST", "/client/update", { body: updBody({ platform: "pc" }) }) },
+    { name: "Client ändern: Version unter 3 Zeichen", expect: 400, run: () => raw("POST", "/client/update", { body: updBody({ version: "1" }) }) },
+    { name: "Client ändern: Version > 10 Zeichen", expect: 400, run: () => raw("POST", "/client/update", { body: updBody({ version: "x".repeat(11) }) }) },
     { name: "Client ändern: eigener, gleiche Werte", expect: 200, run: () => raw("POST", "/client/update", { body: updBody() }) },
     { name: "Client löschen: fremde ID mit Signatur", expect: 403, run: () => raw("DELETE", `/client/delete/${UNKNOWN_ID}`) },
     { name: "Client löschen: unbekannte ID mit API-Key", expect: 404, run: () => rawKey("DELETE", `/client/delete/${UNKNOWN_ID}`) },
@@ -1521,6 +1592,11 @@
     { name: "Heartbeat-Monitor mit ungültiger MAC (\"xyz\")", expect: 400, run: () => startExpectFail({ strategy: { heartbeat: { mac: "xyz" } } }) },
 
     // Fehlerantworten
+    {
+      name: "400 nennt das fehlerhafte Feld (interval_sec)", expect: "400 + Feldname",
+      pass: (res) => res.status === 400 && (parseJson(res.text)?.error ?? "").includes("interval_sec"),
+      run: () => startExpectFail({ interval_sec: 4 }),
+    },
     {
       name: "Fehlerantwort hat JSON-Body mit \"error\"", expect: "404 + error",
       pass: (res) => res.status === 404 && typeof parseJson(res.text)?.error === "string",
@@ -1579,6 +1655,59 @@
       }),
     },
 
+    // Agent: umbenennen
+    {
+      name: "Test-Agent: umbenennen", expect: 200,
+      run: () => withAgent(({ id }) => raw("POST", "/agent/update", { body: JSON.stringify({ id, hostname: "renamed-" + randomHex(3) }) }), { monitor: false }),
+    },
+    {
+      name: "Test-Agent: umbenennen, Heartbeat-Monitor läuft weiter", expect: "200 + Monitor da",
+      pass: (res) => res.status === 200 && res.still === true,
+      run: () => withAgent(async ({ id }) => {
+        const res = await raw("POST", "/agent/update", { body: JSON.stringify({ id, hostname: "renamed-" + randomHex(3) }) });
+        const info = await raw("GET", `/monitor/info/${id}`);
+        return { ...res, still: info.status === 200 };
+      }),
+    },
+    {
+      name: "Test-Agent: nach Umbenennen weiter Heartbeat möglich", expect: 200,
+      run: () => withAgent(async ({ id, token, mac }) => {
+        await raw("POST", "/agent/update", { body: JSON.stringify({ id, hostname: "renamed-" + randomHex(3) }) });
+        return sendBeat(id, token, mac);
+      }),
+    },
+    {
+      name: "Test-Agent: Info enthält id, Hostname und normalisierte MAC", expect: "200 + Felder",
+      pass: (res) => { const i = parseJson(res.text)?.info; return res.status === 200 && i?.id === res.id && i?.hostname === res.hostname && i?.mac === normalizeMac(res.mac); },
+      run: () => withAgent(async ({ id, hostname, mac }) => ({ ...(await raw("GET", `/agent/info/${id}`)), id, hostname, mac }), { monitor: false }),
+    },
+    {
+      name: "Test-Agent: nach Umbenennen neuer Hostname in Info", expect: "neuer Hostname",
+      pass: (res) => res.status === 200 && parseJson(res.text)?.info?.hostname === res.want,
+      run: () => withAgent(async ({ id }) => {
+        const want = "renamed-" + randomHex(3);
+        await raw("POST", "/agent/update", { body: JSON.stringify({ id, hostname: want }) });
+        return { ...(await raw("GET", `/agent/info/${id}`)), want };
+      }, { monitor: false }),
+    },
+    {
+      name: "Test-Agent: Info nach Heartbeat hat beat und last_beat", expect: "beat gesetzt",
+      pass: (res) => { const i = parseJson(res.text)?.info; return res.status === 200 && i?.beat?.logged_in_user === "ui" && typeof i?.last_beat === "string"; },
+      run: () => withAgent(async ({ id, token, mac }) => { await sendBeat(id, token, mac); return raw("GET", `/agent/info/${id}`); }),
+    },
+    { name: "Agent-Info: unbekannte ID", expect: 404, run: () => raw("GET", `/agent/info/${UNKNOWN_ID}`) },
+    { name: "Agent-Info ohne Client-Signatur", expect: 401, run: () => raw("GET", `/agent/info/${UNKNOWN_ID}`, { auth: null }) },
+    { name: "Agent-Info: ID ist keine UUID", expect: 400, run: () => raw("GET", "/agent/info/abc") },
+    { name: "Agent-Info enthält keinen Token", expect: "kein Token", pass: (res) => res.status === 200 && !/token/i.test(res.text),
+      run: () => withAgent(({ id }) => raw("GET", `/agent/info/${id}`), { monitor: false }) },
+    { name: "Agent umbenennen: unbekannte ID", expect: 404, run: () => raw("POST", "/agent/update", { body: JSON.stringify({ id: UNKNOWN_ID, hostname: "neuer-name" }) }) },
+    { name: "Agent umbenennen ohne Client-Signatur", expect: 401, run: () => raw("POST", "/agent/update", { auth: null, body: JSON.stringify({ id: UNKNOWN_ID, hostname: "neuer-name" }) }) },
+    { name: "Test-Agent: umbenennen mit Hostname unter 3 Zeichen", expect: 400, run: () => withAgent(({ id }) => raw("POST", "/agent/update", { body: JSON.stringify({ id, hostname: "ab" }) }), { monitor: false }) },
+    { name: "Test-Agent: umbenennen mit Hostname über 50 Zeichen", expect: 400, run: () => withAgent(({ id }) => raw("POST", "/agent/update", { body: JSON.stringify({ id, hostname: "h".repeat(51) }) }), { monitor: false }) },
+    { name: "Agent umbenennen: id fehlt", expect: 422, run: () => raw("POST", "/agent/update", { body: JSON.stringify({ hostname: "neuer-name" }) }) },
+    { name: "Agent umbenennen: id keine UUID", expect: 422, run: () => raw("POST", "/agent/update", { body: JSON.stringify({ id: "abc", hostname: "neuer-name" }) }) },
+    { name: "Agent umbenennen mit GET (falsche Methode)", expect: 405, run: () => raw("GET", "/agent/update") },
+
     // Agent: Signatur
     {
       name: "Signatur: Selbsttest gegen Testvektoren", expect: "ok", pass: (res) => res.status === 200,
@@ -1596,10 +1725,10 @@
     { name: "Test-Agent: Heartbeat mit falschem Token", expect: 401, run: () => withAgent(({ id, mac }) => sendBeat(id, randomHex(32), mac)) },
     { name: "Test-Agent: Token eines anderen Agents", expect: 401, run: () => withAgent((a) => withAgent((b) => sendBeat(a.id, b.token, a.mac))) },
     { name: "Test-Agent: Signatur kein Hex (\"xyz\")", expect: 401, run: beatSignTest({ hmac: "xyz" }) },
-    { name: "Test-Agent: Zeitstempel 120 s alt", expect: 401, run: beatSignTest({ ts: String(Math.floor(Date.now() / 1000) - 120) }) },
-    { name: "Test-Agent: Zeitstempel 120 s in der Zukunft", expect: 401, run: beatSignTest({ ts: String(Math.floor(Date.now() / 1000) + 120) }) },
-    { name: "Test-Agent: Zeitstempel 30 s alt (im Fenster)", expect: 200, run: beatSignTest({ ts: String(Math.floor(Date.now() / 1000) - 30) }) },
-    { name: "Test-Agent: Zeitstempel mit Nachkommastellen", expect: 401, run: beatSignTest({ ts: String(Date.now() / 1000) }) },
+    { name: "Test-Agent: Zeitstempel 120 s alt", expect: 401, run: beatSignTest(() => ({ ts: String(Math.floor(Date.now() / 1000) - 120) })) },
+    { name: "Test-Agent: Zeitstempel 120 s in der Zukunft", expect: 401, run: beatSignTest(() => ({ ts: String(Math.floor(Date.now() / 1000) + 120) })) },
+    { name: "Test-Agent: Zeitstempel 30 s alt (im Fenster)", expect: 200, run: beatSignTest(() => ({ ts: String(Math.floor(Date.now() / 1000) - 30) })) },
+    { name: "Test-Agent: Zeitstempel mit Nachkommastellen", expect: 401, run: beatSignTest(() => ({ ts: String(Date.now() / 1000) })) },
     { name: "Test-Agent: Zeitstempel keine Zahl (\"jetzt\")", expect: 401, run: beatSignTest({ ts: "jetzt" }) },
     { name: "Test-Agent: falschen Pfad signiert", expect: 401, run: () => withAgent(({ id, token, mac }) => sendBeat(id, token, mac, {}, { signPath: "/agent/delete/" + id })) },
     { name: "Test-Agent: falsche Methode signiert (GET statt POST)", expect: 401, run: beatSignTest({ signMethod: "GET" }) },
@@ -1728,6 +1857,119 @@
     // Logging
     { name: "Testmonitor mit Logging: Log abrufen", expect: 200, run: () => withMonitor((id) => raw("GET", `/monitor/log/${id}`)) },
     { name: "Testmonitor ohne Logging: Log abrufen", expect: 404, run: () => withMonitor((id) => raw("GET", `/monitor/log/${id}`), { logging: false }) },
+
+    // History
+    {
+      name: "Testmonitor: History initial leer", expect: "[]",
+      pass: (res) => res.status === 200 && Array.isArray(parseJson(res.text)?.history) && parseJson(res.text).history.length === 0,
+      run: () => withMonitor((id) => raw("GET", `/monitor/history/${id}`)),
+    },
+    {
+      name: "Testmonitor: History nach Stopp → 404", expect: 404,
+      run: async () => {
+        const start = await raw("POST", "/monitor/start", { body: startBody() });
+        const id = parseJson(start.text)?.id;
+        if (!id) return { status: start.status, text: "setup failed: " + start.text };
+        await raw("DELETE", `/monitor/stop/${id}`);
+        return raw("GET", `/monitor/history/${id}`);
+      },
+    },
+    {
+      name: "Testmonitor TCP: Verlauf chronologisch sortiert", expect: "aufsteigend",
+      pass: (res) => {
+        const h = parseJson(res.text)?.history ?? [];
+        if (h.length < 2) return false;
+        const t = h.map((r) => new Date(unwrapResult(r).data.at).getTime());
+        for (let i = 1; i < t.length; i++) if (t[i] < t[i-1]) return false;
+        return true;
+      },
+      run: () => withMonitor(async (id) => { await sleep(11000); return raw("GET", `/monitor/history/${id}`); }, { strategy: { tcp: { ip: "127.0.0.1", port: 1 } }, interval_sec: 5 }),
+    },
+
+    // Pause / Resume — tatsächliche Wirkung
+    {
+      name: "Testmonitor pausiert: keine neuen Ergebnisse", expect: "unverändert",
+      pass: (res) => res.status === 200 && res.after <= res.before + 1,
+      run: () => withMonitor(async (id) => {
+        await sleep(3000);
+        const before = (parseJson((await raw("GET", `/monitor/history/${id}`)).text)?.history ?? []).length;
+        await raw("POST", `/monitor/pause/${id}`);
+        await sleep(6000);
+        const after = (parseJson((await raw("GET", `/monitor/history/${id}`)).text)?.history ?? []).length;
+        return { status: 200, text: `before=${before}, after=${after}`, before, after };
+      }, { strategy: { tcp: { ip: "127.0.0.1", port: 1 } } }),
+    },
+    {
+      name: "Testmonitor: Resume setzt paused auf false", expect: "paused: false",
+      pass: (res) => res.status === 200 && parseJson(res.text)?.info?.paused === false,
+      run: () => withMonitor(async (id) => { await raw("POST", `/monitor/pause/${id}`); await raw("POST", `/monitor/resume/${id}`); return raw("GET", `/monitor/info/${id}`); }),
+    },
+
+    // TCP / HTTP — Erfolgs-Pfade
+    {
+      name: "Testmonitor TCP auf Server-Port: open", expect: "state: open",
+      pass: (res) => { const first = parseJson(res.text)?.history?.[0]; if (!first) return false; const { kind, data } = unwrapResult(first); return res.status === 200 && kind === "tcp" && data.state === "open"; },
+      run: () => withMonitor(async (id) => { await sleep(2500); return raw("GET", `/monitor/history/${id}`); }, { strategy: { tcp: { ip: selfIp(), port: selfPort() } } }),
+    },
+    {
+      name: "Testmonitor HTTP 404 wird aufgezeichnet", expect: "HTTP 404",
+      pass: (res) => { const first = parseJson(res.text)?.history?.[0]; if (!first) return false; const { kind, data } = unwrapResult(first); return res.status === 200 && kind === "http" && data.status === 404; },
+      run: () => withMonitor(async (id) => { await sleep(2500); return raw("GET", `/monitor/history/${id}`); }, { strategy: { http: { ip: selfIp(), path: "/gibt-es-nicht", port: selfPort(), https: false } } }),
+    },
+
+    // MAC-Normalisierung
+    {
+      name: "Agent registrieren: MAC in Großbuchstaben", expect: 200,
+      run: async () => { const res = await register({ body: registerBody({ mac: randomMac().toUpperCase() }) }); const id = parseJson(res.text)?.id; if (id) await deleteAgent(id); return res; },
+    },
+    {
+      name: "Agent registrieren: MAC mit Bindestrichen", expect: 200,
+      run: async () => { const mac = randomHex(6).match(/../g).join("-"); const res = await register({ body: registerBody({ mac }) }); const id = parseJson(res.text)?.id; if (id) await deleteAgent(id); return res; },
+    },
+    {
+      name: "Agent registrieren: MAC ohne Trennzeichen", expect: 200,
+      run: async () => { const res = await register({ body: registerBody({ mac: randomHex(6) }) }); const id = parseJson(res.text)?.id; if (id) await deleteAgent(id); return res; },
+    },
+    {
+      name: "Test-Agent: Heartbeat-Monitor mit gemischter MAC-Schreibweise", expect: 200,
+      run: () => withAgent(async ({ mac }) => {
+        const upper = mac.toUpperCase();
+        const res = await raw("POST", "/monitor/start", { body: heartbeatStart(upper) });
+        return { status: res.status === 409 ? 200 : res.status, text: `start mit ${upper}: ${res.status}` };
+      }),
+    },
+
+    // Client-Duplikat
+    { name: "Client registrieren: zweiter Client gleiche IP", expect: 409, run: () => rawReg($("regApiKey").value, clientRegBody({ name: "dup-" + randomHex(2) })) },
+
+    // Status-Konsistenz
+    {
+      name: "Status: running_loops ≥ 1 nach Monitor-Start", expect: "loops ≥ 1",
+      pass: (res) => res.status === 200 && (parseJson(res.text)?.running_loops ?? 0) >= 1,
+      run: () => withMonitor(() => raw("GET", "/status")),
+    },
+    {
+      name: "Status: registered_clients ≥ 1", expect: "clients ≥ 1",
+      pass: (res) => res.status === 200 && (parseJson(res.text)?.registered_clients ?? 0) >= 1,
+      run: () => raw("GET", "/status"),
+    },
+
+    // Monitor-Info Struktur
+    {
+      name: "Testmonitor: MonitorInfo hat id, strategy, interval, paused", expect: "felder ok",
+      pass: (res) => { const i = parseJson(res.text)?.info; return res.status === 200 && typeof i?.id === "string" && i?.strategy && i?.interval_sec === 5 && i?.paused === false; },
+      run: () => withMonitor((id) => raw("GET", `/monitor/info/${id}`)),
+    },
+    {
+      name: "Testmonitor TCP: MonitorInfo.latest ist das neueste Ergebnis", expect: "latest + results ≥ 1",
+      pass: (res) => { const i = parseJson(res.text)?.info; return res.status === 200 && i?.latest != null && i?.results >= 1 && unwrapResult(i.latest).kind === "tcp"; },
+      run: () => withMonitor(async (id) => { await sleep(2500); return raw("GET", `/monitor/info/${id}`); }, { strategy: { tcp: { ip: "127.0.0.1", port: 1 } } }),
+    },
+    {
+      name: "Testmonitor: Info/all enthält gestarteten Monitor", expect: "in infos",
+      pass: (res) => res.status === 200 && (parseJson(res.text)?.infos ?? []).some((m) => m.id === res.wantId),
+      run: () => withMonitor(async (id) => ({ ...(await raw("GET", "/monitor/info/all")), wantId: id })),
+    },
 
     // Routing
     { name: "Unbekannte Route", expect: 404, run: () => raw("GET", "/gibt-es-nicht") },
