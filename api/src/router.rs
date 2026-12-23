@@ -8,18 +8,16 @@ use axum::{Json, Router};
 use helpers::logger::{LoggerMode};
 use serde_json::{json, Value};
 use std::net::{IpAddr, SocketAddr};
-use std::time::{Duration, Instant};
-use axum::middleware::Next;
+use std::time::{Duration};
 use sysinfo::ProcessesToUpdate;
 use uuid::Uuid;
-use subtle::ConstantTimeEq;
 use crate::errors::{Errors, LogAndReturn};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{Html, IntoResponse};
 use chrono::{Local};
-use helpers::config::Config;
 use crate::check_results::Heartbeat;
 use crate::client::Client;
 use crate::responses::{ProcessInfo, StatusResponse};
+use crate::auth::{require_api_key, require_client_auth, require_same_client, require_token, Auth, Signature};
 
 /// Health check without auth:
 /// 1. Return {"message": "OK"}
@@ -207,96 +205,6 @@ async fn get_entry_info(State(state): State<AppState>, headers: HeaderMap, Conne
 fn to_mb(bytes: u64) -> f64 {
     let mb = bytes as f64 / 1024.0 / 1024.0;
     (mb * 10.0).round() / 10.0
-}
-
-enum Signature {
-    Agent,
-    Client
-}
-
-/// Check signature:
-/// 1. Read x-hmac and x-timestamp headers
-/// 2. One of them missing -> UnauthorizedClient / UnauthorizedAgent
-/// 3. Get client / agent by id (none -> ClientNotFound) / (none -> AgentNotFound)
-/// 4. Verify hmac (client.verify_hmac) / (agent.verify_hmac)
-fn require_token(headers: &HeaderMap, state: &AppState, addr: SocketAddr, path: &str, id: Uuid, method: String, signature: Signature) -> Result<(), Errors> {
-    let given_hmac = headers.get("x-hmac")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_else(|| "");
-
-    let timestamp = headers.get("x-timestamp")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_else(|| "");
-
-    if given_hmac.is_empty() || timestamp.is_empty() {
-        return Err(Errors::InvalidSignature {ip: addr.ip(), path: path.to_string()})
-    }
-
-    match signature {
-        Signature::Agent => {
-            let agent = state.get_agent_with_id(id)?;
-
-            agent.verify_hmac(given_hmac.to_string(), timestamp.to_string(), &state, path.to_string(), addr.ip(), method)
-        },
-        Signature::Client => {
-            let client = state.get_client_with_id(id)?;
-
-            client.verify_hmac(given_hmac.to_string(), timestamp.to_string(), &state, path.to_string(), addr.ip(), method)
-        }
-    }
-}
-
-fn require_api_key(headers: &HeaderMap, state: &AppState, addr: SocketAddr, path: &str) -> Result<(), Errors> {
-    let given = headers.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or("");
-
-    if given.is_empty() {
-        return Err(Errors::NoApiKey { ip: addr.ip(), path: path.to_string() });
-    }
-
-    let given_key = Config::hash_token(given);
-
-    let key = state.config.api_key.clone();
-
-    if !bool::from(given_key.ct_eq(&key)) {
-        return Err(Errors::InvalidApiKey {ip: addr.ip(), path: path.to_string() });
-    }
-
-    Ok(())
-}
-
-/// Check client auth:
-/// 1. x-api-key header present -> only check api key
-/// 2. Otherwise -> client signature (x-client-id, x-timestamp, x-hmac)
-fn require_client_auth(headers: &HeaderMap, state: &AppState, addr: SocketAddr, method: &Method, path: &str) -> Result<(), Errors> {
-    if headers.contains_key("x-api-key") {
-        return require_api_key(&headers, &state, addr, path);
-    }
-
-    let client_id = headers.get("x-client-id")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| Uuid::parse_str(s).ok())
-        .ok_or(Errors::InvalidSignature { ip: addr.ip(), path: path.to_string() })?;
-
-    require_token(&headers, &state, addr, path, client_id, method.as_str().to_string(), Signature::Client)
-}
-
-/// Check that a signed client only accesses itself:
-/// 1. No x-client-id header (api key auth) -> every id allowed
-/// 2. x-client-id not a UUID -> InvalidSignature
-/// 3. x-client-id != target id -> Forbidden
-fn require_same_client(headers: &HeaderMap, addr: SocketAddr, path: &str, target: Uuid) -> Result<(), Errors> {
-    let Some(given_str) = headers.get("x-client-id").and_then(|v| v.to_str().ok()) else {
-        return Ok(());
-    };
-
-    let given = Uuid::parse_str(given_str)
-        .map_err(|_| Errors::InvalidSignature { ip: addr.ip(), path: path.to_string() })?;
-
-    if given != target {
-        return Err(Errors::Forbidden { ip: addr.ip(), path: path.to_string(), given, target });
-    }
-
-    Ok(())
 }
 
 /// GET /ui:
@@ -513,45 +421,6 @@ async fn delete_agent(State(state): State<AppState>, ConnectInfo(addr): ConnectI
     state.delete_agent(id).await.runtime_log_and_return(&state.logger)?;
 
     Ok(Json(json!({"message": "successfully deleted agent"})))
-}
-
-/// Access-log middleware (runs around every request, also 404/405 and extractor errors):
-/// 1. Copy method and path, start timer
-/// 2. Run the rest of the chain (next.run -> handler)
-/// 3. Choose log level from status: 5xx -> Error, 4xx -> Warn, else Info
-/// 4. Write table line to access.log (method | path | status | ip | duration)
-/// 5. Return response unchanged
-pub async fn access_log(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, req: Request, next: Next) -> Response {
-    let method = req.method().clone();
-    let path = req.uri().path().to_string();
-    let start = Instant::now();
-
-    let resp = next.run(req).await;
-
-    let status = resp.status();
-    let mode = if status.is_server_error() {
-        LoggerMode::Error
-    }
-    else if status.is_client_error() {
-        LoggerMode::Warn
-    }
-    else {
-        LoggerMode::Info
-    };
-
-    state.logger.access_log(
-        &format!(
-            "{:<6} | {:<54} | {:>3} | {:<15} | {:>5} ms",
-            method.as_str(),
-            path,
-            status.as_u16(),
-            addr.ip().to_string(),
-            start.elapsed().as_millis()
-        ),
-        mode
-    );
-
-    resp
 }
 
 /// POST /client/register:

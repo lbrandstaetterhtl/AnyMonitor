@@ -10,6 +10,7 @@ pub mod checks;
 mod client;
 pub mod db;
 pub mod check_results;
+pub mod auth;
 
 use crate::app_state::AppState;
 use crate::errors::{Errors, LogAndReturn};
@@ -19,6 +20,9 @@ use helpers::{config::Config, logger::Logger};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+use axum::extract::{ConnectInfo, Request, State};
+use axum::middleware::Next;
+use axum::response::Response;
 use sysinfo::System;
 use tokio_util::sync::CancellationToken;
 
@@ -76,7 +80,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let router = router::get_router()
-        .layer(axum::middleware::from_fn_with_state(state.clone(), router::access_log))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), access_log))
         .with_state(state.clone());
 
     let socket_addr = SocketAddr::new(IpAddr::V4(config.address), config.port);
@@ -149,4 +153,43 @@ async fn shutdown_signal(state: AppState) {
     state.logger.runtime_log(&format!("shutdown signal received, stopping running loops | count: {}", loop_count), LoggerMode::Info);
 
     state.shutdown.cancel();
+}
+
+/// Access-log middleware (runs around every request, also 404/405 and extractor errors):
+/// 1. Copy method and path, start timer
+/// 2. Run the rest of the chain (next.run -> handler)
+/// 3. Choose log level from status: 5xx -> Error, 4xx -> Warn, else Info
+/// 4. Write table line to access.log (method | path | status | ip | duration)
+/// 5. Return response unchanged
+async fn access_log(State(state): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, req: Request, next: Next) -> Response {
+    let method = req.method().clone();
+    let path = req.uri().path().to_string();
+    let start = Instant::now();
+
+    let resp = next.run(req).await;
+
+    let status = resp.status();
+    let mode = if status.is_server_error() {
+        LoggerMode::Error
+    }
+    else if status.is_client_error() {
+        LoggerMode::Warn
+    }
+    else {
+        LoggerMode::Info
+    };
+
+    state.logger.access_log(
+        &format!(
+            "{:<6} | {:<54} | {:>3} | {:<15} | {:>5} ms",
+            method.as_str(),
+            path,
+            status.as_u16(),
+            addr.ip().to_string(),
+            start.elapsed().as_millis()
+        ),
+        mode
+    );
+
+    resp
 }
