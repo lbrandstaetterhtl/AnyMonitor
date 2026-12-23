@@ -15,5 +15,6 @@ pub struct StatusResponse {
     pub process: Option<ProcessInfo>,
     pub running_loops: usize,
     pub registered_agents: usize,
-    pub monitor_entries: usize
+    pub monitor_entries: usize,
+    pub registered_clients: usize
 }
